@@ -88,7 +88,7 @@ const processSingleRow = async (page: Page, config: AppConfig, row: InputRow) =>
   }
 
   try {
-    const matches = await findProductMatches(page, config, row.barcode)
+    const matches = await findProductMatchesWithLeadingZeroFallback(page, config, row.barcode)
 
     if (matches.length === 0) {
       return buildResult(row, "not_found", "No Shopify product found for barcode")
@@ -141,6 +141,21 @@ const tagProductForReason = async (
 
   await addTagToProduct(page, tagName)
   return buildResult(row, "tagged", `Added tag '${tagName}' (${reason})`, true)
+}
+
+/** Searches for a barcode, retrying with up to 3 prepended zeros until a match is found. */
+const findProductMatchesWithLeadingZeroFallback = async (page: Page, config: AppConfig, barcode: string) => {
+  const attempts = Array.from({ length: 4 }, (_, zeroCount) => `${"0".repeat(zeroCount)}${barcode}`)
+
+  for (const attemptBarcode of attempts) {
+    const matches = await findProductMatches(page, config, attemptBarcode)
+
+    if (matches.length > 0) {
+      return matches
+    }
+  }
+
+  return []
 }
 
 /** Opens the product list filtered to a specific barcode and collects visible matches. */
