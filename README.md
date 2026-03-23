@@ -1,0 +1,75 @@
+# Shopify Amazon Not Listed Tagger
+
+This script opens Shopify Admin in a persistent Playwright browser profile, lets you log in manually once, reads a TSV/CSV file of barcodes, and adds the `amz not listed` product tag for rows whose status contains `Not in Amazon`.
+
+## What it does
+
+- reads a tab-delimited or comma-delimited input file
+- keeps only rows with `Not in Amazon` in the second column
+- reuses a dedicated local browser profile for Shopify auth
+- supports a one-time manual login flow to avoid CAPTCHA loops
+- searches products by barcode
+- opens the matching product when exactly one match is found
+- adds the `amz not listed` tag if it is not already present
+- writes a run report to `output/results-<timestamp>.tsv`
+- saves failure screenshots to `output/screenshots/`
+
+## Setup
+
+1. Install dependencies:
+
+```bash
+pnpm install
+pnpm exec playwright install chromium
+```
+
+2. Copy the env template and fill in your Shopify store domain:
+
+```bash
+cp .env.example .env
+```
+
+Required values:
+
+- `SHOPIFY_STORE_DOMAIN` - example: `your-store.myshopify.com`
+
+Optional values:
+
+- `SHOPIFY_TAG_NAME` - defaults to `amz not listed`
+- `SHOPIFY_LOGIN_TIMEOUT_MS` - defaults to `180000`
+- `SHOPIFY_BROWSER_CHANNEL` - set to `chrome` or `msedge`; `chrome` is recommended to look more like a normal browser session
+
+## Usage
+
+Seed the Shopify session first:
+
+```bash
+pnpm auth
+```
+
+That opens a real browser window with the saved profile in `.auth/profile`. Complete the login and any 2FA in the window, wait until the Shopify products page loads, and the session will be reused on later runs.
+
+Dry run first:
+
+```bash
+pnpm dry-run -- --input ./barcodes.tsv
+```
+
+Real run:
+
+```bash
+pnpm start -- --input ./barcodes.tsv
+```
+
+Useful flags:
+
+- `--headless` - run without opening the browser window
+- `--auth-only` - only open Shopify and save the authenticated session
+- `--slow-mo 500` - slow down each browser action to make the flow easier to watch
+
+## Notes
+
+- Shopify may still ask for 2FA or an email code. The script waits up to `SHOPIFY_LOGIN_TIMEOUT_MS` for you to complete that step in the browser.
+- The authenticated browser profile is stored in `.auth/profile`, so later runs can usually skip the login prompt entirely.
+- Avoid `--headless` until you have already completed the one-time manual login.
+- The product search and tag selectors are written to be resilient, but Shopify UI changes can still require small selector tweaks in `src/shopify.ts`.

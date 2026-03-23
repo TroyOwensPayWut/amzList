@@ -1,0 +1,117 @@
+import path from "node:path"
+import process from "node:process"
+import dotenv from "dotenv"
+
+import type { AppConfig, CliOptions } from "./types.js"
+
+dotenv.config()
+
+/** Parses CLI flags into normalized script options. */
+export const parseCliOptions = () => {
+  const args = process.argv.slice(2)
+  const options: Partial<CliOptions> = {
+    dryRun: false,
+    headless: false,
+    authOnly: false,
+    slowMoMs: 250,
+  }
+
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]
+
+    if (arg === "--input") {
+      options.inputPath = args[index + 1]
+      index += 1
+      continue
+    }
+
+    if (arg === "--dry-run") {
+      options.dryRun = true
+      continue
+    }
+
+    if (arg === "--headless") {
+      options.headless = true
+      continue
+    }
+
+    if (arg === "--auth-only") {
+      options.authOnly = true
+      continue
+    }
+
+    if (arg === "--slow-mo") {
+      const nextValue = Number(args[index + 1])
+
+      if (!Number.isFinite(nextValue) || nextValue < 0) {
+        throw new Error("--slow-mo must be a non-negative number of milliseconds")
+      }
+
+      options.slowMoMs = nextValue
+      index += 1
+      continue
+    }
+
+    throw new Error(`Unknown argument: ${arg}`)
+  }
+
+  if (!options.authOnly && !options.inputPath) {
+    throw new Error("Missing required argument: --input path/to/file.tsv")
+  }
+
+  return options as CliOptions
+}
+
+/** Builds the full application config from env vars and CLI flags. */
+export const buildConfig = (cliOptions: CliOptions) => {
+  const shopDomain = getRequiredEnv("SHOPIFY_STORE_DOMAIN")
+  const tagName = process.env.SHOPIFY_TAG_NAME?.trim() || "amz not listed"
+  const loginTimeoutMs = Number(process.env.SHOPIFY_LOGIN_TIMEOUT_MS || "180000")
+  const outputDir = path.resolve(process.cwd(), "output")
+  const screenshotDir = path.join(outputDir, "screenshots")
+  const profileDir = path.resolve(process.cwd(), ".auth", "profile")
+  const productsUrl = `https://${shopDomain}/admin/products`
+  const browserChannel = getOptionalBrowserChannel()
+
+  if (!Number.isFinite(loginTimeoutMs) || loginTimeoutMs < 30000) {
+    throw new Error("SHOPIFY_LOGIN_TIMEOUT_MS must be a number greater than or equal to 30000")
+  }
+
+  return {
+    ...cliOptions,
+    shopDomain,
+    tagName,
+    loginTimeoutMs,
+    outputDir,
+    screenshotDir,
+    profileDir,
+    productsUrl,
+    browserChannel,
+  } satisfies AppConfig
+}
+
+/** Reads and validates the optional browser channel env var. */
+const getOptionalBrowserChannel = () => {
+  const channel = process.env.SHOPIFY_BROWSER_CHANNEL?.trim()
+
+  if (!channel) {
+    return undefined
+  }
+
+  if (channel === "chrome" || channel === "msedge") {
+    return channel
+  }
+
+  throw new Error("SHOPIFY_BROWSER_CHANNEL must be 'chrome' or 'msedge' when it is set")
+}
+
+/** Reads an env var and fails fast when it is not configured. */
+const getRequiredEnv = (name: string) => {
+  const value = process.env[name]?.trim()
+
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`)
+  }
+
+  return value
+}
