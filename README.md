@@ -1,19 +1,20 @@
 # Shopify Amazon Not Listed Tagger
 
-This script opens Shopify Admin in a persistent Playwright browser profile, lets you log in manually once, reads a TSV/CSV file of barcodes, and adds the `amz not listed` product tag for rows whose status contains `Not in Amazon`.
+This script opens Shopify Admin in a persistent Playwright browser profile, lets you log in manually once, reads a TSV/CSV file of barcodes, and applies Shopify product tags based on CSV status and Shopify category rules.
 
 It does not automate the Shopify login form. That was intentionally removed because Shopify CAPTCHA and bot checks can get stuck in a loop during scripted login attempts. Instead, you complete the login yourself in a real browser window one time, and the script reuses that saved browser profile after that.
 
 ## What it does
 
 - reads a tab-delimited or comma-delimited input file
-- keeps only rows with `Not in Amazon` in the second column
+- evaluates every row that has a barcode
 - reuses a dedicated local browser profile for Shopify auth
 - uses a one-time manual login flow to avoid CAPTCHA loops
 - searches products by barcode
 - waits for Shopify search loading states to finish before reading matches
 - opens the matching product when exactly one match is found
-- adds the `amz not listed` tag if it is not already present
+- adds `amz not listed` when the CSV status contains `Not in Amazon`
+- otherwise checks the Shopify product category and adds `amz do not list` when the category contains `clothing` or `shoes`
 - writes a run report to `output/results-<timestamp>.tsv`
 - saves failure screenshots to `output/screenshots/`
 
@@ -38,7 +39,8 @@ Required values:
 
 Optional values:
 
-- `SHOPIFY_TAG_NAME` - defaults to `amz not listed`
+- `SHOPIFY_NOT_LISTED_TAG_NAME` - defaults to `amz not listed`
+- `SHOPIFY_DO_NOT_LIST_TAG_NAME` - defaults to `amz do not list`
 - `SHOPIFY_LOGIN_TIMEOUT_MS` - defaults to `180000`
 - `SHOPIFY_BROWSER_CHANNEL` - set to `chrome` or `msedge`; `chrome` is recommended to look more like a normal browser session
 
@@ -74,6 +76,15 @@ Real run:
 pnpm start -- --input ./barcodes.tsv
 ```
 
+## Tagging rules
+
+The script evaluates each barcode in this order:
+
+1. If the CSV status contains `Not in Amazon`, it adds `amz not listed` and does not check the product category
+2. Otherwise, it reads the Shopify product category
+3. If the category contains `clothing` or `shoes`, it adds `amz do not list`
+4. Otherwise, it skips the product and records the reason in the output report
+
 Useful flags:
 
 - `--headless` - run without opening the browser window
@@ -84,6 +95,7 @@ Useful flags:
 
 - The script automates Shopify admin navigation and tagging, but not credential entry.
 - This manual-login-first setup is the main fix for the CAPTCHA loop issue.
+- CSV `Not in Amazon` status always takes priority over the category-based rule.
 - Shopify may still ask for 2FA or an email code. The script waits up to `SHOPIFY_LOGIN_TIMEOUT_MS` for you to complete that step in the browser.
 - The authenticated browser profile is stored in `.auth/profile`, so later runs can usually skip the login prompt entirely.
 - Avoid `--headless` until you have already completed the one-time manual login.

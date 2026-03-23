@@ -65,7 +65,8 @@ export const parseCliOptions = () => {
 /** Builds the full application config from env vars and CLI flags. */
 export const buildConfig = (cliOptions: CliOptions) => {
   const shopDomain = getRequiredEnv("SHOPIFY_STORE_DOMAIN")
-  const tagName = process.env.SHOPIFY_TAG_NAME?.trim() || "amz not listed"
+  const notListedTagName = process.env.SHOPIFY_NOT_LISTED_TAG_NAME?.trim() || process.env.SHOPIFY_TAG_NAME?.trim() || "amz not listed"
+  const doNotListTagName = process.env.SHOPIFY_DO_NOT_LIST_TAG_NAME?.trim() || "amz do not list"
   const loginTimeoutMs = Number(process.env.SHOPIFY_LOGIN_TIMEOUT_MS || "180000")
   const outputDir = path.resolve(process.cwd(), "output")
   const screenshotDir = path.join(outputDir, "screenshots")
@@ -80,7 +81,8 @@ export const buildConfig = (cliOptions: CliOptions) => {
   return {
     ...cliOptions,
     shopDomain,
-    tagName,
+    notListedTagName,
+    doNotListTagName,
     loginTimeoutMs,
     outputDir,
     screenshotDir,

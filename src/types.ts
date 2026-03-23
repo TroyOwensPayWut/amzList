@@ -15,7 +15,8 @@ export type CliOptions = {
 
 export type AppConfig = {
   shopDomain: string
-  tagName: string
+  notListedTagName: string
+  doNotListTagName: string
   loginTimeoutMs: number
   outputDir: string
   screenshotDir: string

@@ -27,9 +27,9 @@ export const readInputRows = async (filePath: string) => {
   })
 }
 
-/** Filters the input down to rows that should receive the Amazon tag. */
-export const getRowsToTag = (rows: InputRow[]) => {
-  return rows.filter((row) => row.status.toLowerCase().includes("not in amazon"))
+/** Filters the input down to rows that contain a barcode to process. */
+export const getRowsToProcess = (rows: InputRow[]) => {
+  return rows.filter((row) => row.barcode.length > 0)
 }
 
 /** Detects whether the file is tab-delimited or comma-delimited. */

@@ -1,11 +1,14 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 
-import { chromium, type Locator, type Page } from "playwright"
+import { chromium, type Frame, type Locator, type Page } from "playwright"
 
 import type { AppConfig, InputRow, ProcessResult, SearchMatch } from "./types.js"
 
 const PRODUCT_LINK_PATTERN = /\/products\/\d+/
+const CATEGORY_KEYWORDS = ["clothing", "shoes"] as const
+const CATEGORY_PAGE_LABELS = ["description", "media", "price", "inventory", "variants", "save"] as const
+const CATEGORY_DEBUG_TEXT_LIMIT = 400
 
 /** Runs the browser automation that tags Shopify products from barcode rows. */
 export const processRowsInShopify = async (config: AppConfig, rows: InputRow[]) => {
@@ -97,21 +100,47 @@ const processSingleRow = async (page: Page, config: AppConfig, row: InputRow) =>
 
     await openMatch(page, matches[0])
 
-    if (await productAlreadyHasTag(page, config.tagName)) {
-      return buildResult(row, "already_tagged", `Product already has tag '${config.tagName}'`)
+    if (hasNotInAmazonStatus(row.status)) {
+      return tagProductForReason(page, row, config.notListedTagName, "CSV status contains 'Not in Amazon'", config)
     }
 
-    if (config.dryRun) {
-      return buildResult(row, "skipped", `Dry run would add tag '${config.tagName}'`)
+    const category = await getProductCategory(page)
+
+    if (!category) {
+      await logCategoryLookupFailure(page, row.barcode)
+      return buildResult(row, "skipped", "Product category was not found; no tag applied")
     }
 
-    await addTagToProduct(page, config.tagName)
-    return buildResult(row, "tagged", `Added tag '${config.tagName}'`)
+    if (!shouldBlockCategory(category)) {
+      return buildResult(row, "skipped", `Product category '${category}' does not match clothing/shoes rules`)
+    }
+
+    return tagProductForReason(page, row, config.doNotListTagName, `Product category '${category}' matched clothing/shoes rules`, config)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     await saveFailureScreenshot(page, config, row.barcode)
     return buildResult(row, "error", message)
   }
+}
+
+/** Applies a tag when it is missing and reports the reason for the action. */
+const tagProductForReason = async (
+  page: Page,
+  row: InputRow,
+  tagName: string,
+  reason: string,
+  config: AppConfig,
+) => {
+  if (await productAlreadyHasTag(page, tagName)) {
+    return buildResult(row, "already_tagged", `Product already has tag '${tagName}' (${reason})`)
+  }
+
+  if (config.dryRun) {
+    return buildResult(row, "skipped", `Dry run would add tag '${tagName}' (${reason})`)
+  }
+
+  await addTagToProduct(page, tagName)
+  return buildResult(row, "tagged", `Added tag '${tagName}' (${reason})`)
 }
 
 /** Opens the product list filtered to a specific barcode and collects visible matches. */
@@ -153,13 +182,7 @@ const collectSearchMatches = async (page: Page) => {
 
 /** Waits for Shopify product search results to finish loading before reading the page. */
 const waitForSearchResults = async (page: Page) => {
-  const loadingLocators = [
-    page.locator("main [aria-busy='true']"),
-    page.getByRole("progressbar"),
-    page.getByText(/loading/i),
-  ]
-
-  await waitForLoadingIndicatorsToClear(loadingLocators)
+  await waitForLoadingIndicatorsToClear(getLoadingLocators(page))
   await waitForSearchOutcome(page)
   await waitForStableProductLinkCount(page)
 }
@@ -191,11 +214,7 @@ const waitForSearchOutcome = async (page: Page) => {
     const [linkCount, noResultsVisible, loadingVisible] = await Promise.all([
       productLinks.count(),
       noResults.isVisible().catch(() => false),
-      isAnyLocatorVisible([
-        page.locator("main [aria-busy='true']"),
-        page.getByRole("progressbar"),
-        page.getByText(/loading/i),
-      ]),
+      isAnyLocatorVisible(getLoadingLocators(page)),
     ])
 
     if (noResultsVisible || (!loadingVisible && linkCount > 0)) {
@@ -238,6 +257,338 @@ const waitForStableProductLinkCount = async (page: Page) => {
 const openMatch = async (page: Page, match: SearchMatch) => {
   await page.goto(match.href, { waitUntil: "domcontentloaded" })
   await waitForAdminShell(page)
+  await waitForProductDetails(page)
+}
+
+/** Reads the Shopify product category from the current product page when available. */
+const getProductCategory = async (page: Page) => {
+  for (const scope of getCategoryScopes(page)) {
+    const category = await getProductCategoryFromScope(scope)
+
+    if (category) {
+      return category
+    }
+  }
+
+  return null
+}
+
+/** Reads the Shopify product category from a specific page or frame scope. */
+const getProductCategoryFromScope = async (scope: Page | Frame) => {
+  const directCategoryField = await firstVisibleLocator([
+    scope.getByRole("combobox", { name: /product category|category/i }),
+    scope.getByLabel(/product category|category/i),
+    scope.locator("input[aria-label*='Category']"),
+    scope.locator("input[name*='category']"),
+    scope.locator("button[aria-label*='Category']"),
+  ])
+
+  const renderedDirectValue = await readRenderedCategoryValue(directCategoryField)
+
+  if (renderedDirectValue) {
+    return renderedDirectValue
+  }
+
+  const directValue = await readLocatorValue(directCategoryField)
+
+  if (directValue) {
+    const normalizedDirectValue = normalizeText(directValue)
+
+    if (isLikelyCategoryValue(normalizedDirectValue)) {
+      return normalizedDirectValue
+    }
+  }
+
+  const categoryLabel = await firstVisibleLocator([
+    scope.getByText(/^Product category$/i),
+    scope.getByText(/^Category$/i),
+  ])
+
+  if (!categoryLabel) {
+    return null
+  }
+
+  const nearbyCategory = await readCategoryNearLabel(categoryLabel)
+
+  if (nearbyCategory) {
+    return nearbyCategory
+  }
+
+  const labelContainer = await firstVisibleLocator([
+    categoryLabel.locator("xpath=ancestor::*[self::div or self::section or self::li][1]"),
+    categoryLabel.locator("xpath=ancestor::*[self::div or self::section or self::li][2]"),
+  ])
+
+  if (!labelContainer) {
+    return null
+  }
+
+  const sectionText = (await labelContainer.innerText().catch(() => "")) || ""
+
+  const lines = sectionText
+    .split(/\r?\n/)
+    .map((line) => normalizeText(line))
+    .filter((line) => line.length > 0)
+    .filter((line) => !/^product category$/i.test(line))
+    .filter((line) => !/^category$/i.test(line))
+    .filter((line) => isLikelyCategoryValue(line))
+
+  return lines[0] || null
+}
+
+/** Prefers Shopify's rendered full category breadcrumb over the raw combobox leaf value. */
+const readRenderedCategoryValue = async (locator: Locator | null) => {
+  if (!locator) {
+    return null
+  }
+
+  const baseValue = normalizeText((await readLocatorValue(locator)) ?? "")
+
+  if (!baseValue) {
+    return null
+  }
+
+  const categoryAnchor = await firstVisibleLocator([
+    locator.locator("xpath=ancestor-or-self::*[@id='ProductCategoryPickerAnchor'][1]"),
+    locator.locator("xpath=ancestor::*[@id='ProductCategoryPickerAnchor'][1]"),
+  ])
+
+  if (!categoryAnchor) {
+    return null
+  }
+
+  const candidateTexts = new Set<string>()
+  const candidateLocators = [
+    categoryAnchor.locator("[aria-hidden='true']"),
+    categoryAnchor.locator("[aria-hidden='true'] p"),
+    categoryAnchor.locator("[aria-hidden='true'] span"),
+    categoryAnchor.locator("p"),
+  ]
+
+  for (const candidateLocator of candidateLocators) {
+    const texts = await candidateLocator.allInnerTexts().catch(() => [])
+
+    for (const text of texts) {
+      const normalizedText = normalizeText(text)
+
+      if (isLikelyRenderedCategoryValue(normalizedText, baseValue)) {
+        candidateTexts.add(normalizedText)
+      }
+    }
+  }
+
+  const renderedValue = Array.from(candidateTexts).sort(compareCategoryCandidates)[0] ?? null
+  return renderedValue && isLikelyCategoryValue(renderedValue) ? renderedValue : null
+}
+
+/** Reads the nearest plausible category value from the exact Category label. */
+const readCategoryNearLabel = async (label: Locator) => {
+  const nearbyValue = await label.evaluate((node, pageLabels) => {
+    const normalize = (value: string) => {
+      return value.replace(/\s+/g, " ").trim()
+    }
+
+    const readElementValue = (element: Element | null) => {
+      if (!element) {
+        return null
+      }
+
+      if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
+        return normalize(element.value)
+      }
+
+      return normalize(element.textContent ?? "")
+    }
+
+    const isLikelyValue = (value: string) => {
+      if (!value || /^product category$/i.test(value) || /^category$/i.test(value) || value.length > 160) {
+        return false
+      }
+
+      const lowercaseValue = value.toLowerCase()
+      const matchedPageLabels = pageLabels.filter((labelText) => lowercaseValue.includes(labelText)).length
+      return matchedPageLabels < 2
+    }
+
+    const candidateElements = new Set<Element>()
+    const parent = node.parentElement
+    const grandparent = parent?.parentElement ?? null
+
+    const addCandidate = (element: Element | null) => {
+      if (element && element !== node) {
+        candidateElements.add(element)
+      }
+    }
+
+    addCandidate(node.nextElementSibling)
+    addCandidate(parent?.nextElementSibling ?? null)
+
+    for (const sibling of Array.from(parent?.children ?? [])) {
+      addCandidate(sibling)
+    }
+
+    for (const sibling of Array.from(grandparent?.children ?? [])) {
+      if (sibling !== parent) {
+        addCandidate(sibling)
+      }
+    }
+
+    for (const candidate of candidateElements) {
+      const directValue = readElementValue(candidate)
+
+      if (directValue && isLikelyValue(directValue)) {
+        return directValue
+      }
+
+      const nestedValueElements = candidate.querySelectorAll("[role='combobox'], input, textarea, select, button, dd, span, div")
+
+      for (const nestedElement of Array.from(nestedValueElements)) {
+        const nestedValue = readElementValue(nestedElement)
+
+        if (nestedValue && isLikelyValue(nestedValue)) {
+          return nestedValue
+        }
+      }
+    }
+
+    return null
+  }, [...CATEGORY_PAGE_LABELS])
+
+  if (!nearbyValue) {
+    return null
+  }
+
+  const normalizedNearbyValue = normalizeText(nearbyValue)
+  return isLikelyCategoryValue(normalizedNearbyValue) ? normalizedNearbyValue : null
+}
+
+/** Logs category lookup diagnostics so Shopify selector misses are easier to debug. */
+const logCategoryLookupFailure = async (page: Page, barcode: string) => {
+  const diagnostics = await collectCategoryDiagnostics(page)
+
+  console.warn(`[category-debug] ${barcode} - category not found`)
+  console.warn(`[category-debug] URL: ${page.url()}`)
+
+  for (const detail of diagnostics) {
+    console.warn(`[category-debug] ${detail}`)
+  }
+}
+
+/** Collects selector and nearby-text details for category lookup failures. */
+const collectCategoryDiagnostics = async (page: Page) => {
+  const details: string[] = []
+  const scopes = getCategoryScopes(page)
+
+  for (const [index, scope] of scopes.entries()) {
+    details.push(`scope ${index}: ${describeCategoryScope(scope)}`)
+
+    const scopeDetails = await collectCategoryScopeDiagnostics(scope)
+
+    for (const detail of scopeDetails) {
+      details.push(`scope ${index} ${detail}`)
+    }
+  }
+
+  return details
+}
+
+/** Collects category selector diagnostics for a single page or frame scope. */
+const collectCategoryScopeDiagnostics = async (scope: Page | Frame) => {
+  const details: string[] = []
+  const directCandidates = [
+    {
+      name: "combobox role",
+      locator: scope.getByRole("combobox", { name: /product category|category/i }),
+    },
+    {
+      name: "label",
+      locator: scope.getByLabel(/product category|category/i),
+    },
+    {
+      name: "input aria-label",
+      locator: scope.locator("input[aria-label*='Category']"),
+    },
+    {
+      name: "input name",
+      locator: scope.locator("input[name*='category']"),
+    },
+    {
+      name: "button aria-label",
+      locator: scope.locator("button[aria-label*='Category']"),
+    },
+  ] as const
+
+  for (const candidate of directCandidates) {
+    const value = await readVisibleLocatorSnapshot(candidate.locator)
+    details.push(`${candidate.name}: ${value ?? "not visible"}`)
+  }
+
+  const exactLabels = [
+    {
+      name: "Product category",
+      locator: scope.getByText(/^Product category$/i),
+    },
+    {
+      name: "Category",
+      locator: scope.getByText(/^Category$/i),
+    },
+  ] as const
+
+  for (const labelEntry of exactLabels) {
+    const label = labelEntry.locator.first()
+    const count = await labelEntry.locator.count().catch(() => 0)
+    const visible = await label.isVisible().catch(() => false)
+    details.push(`${labelEntry.name} label count=${count} visible=${visible}`)
+
+    if (!visible) {
+      continue
+    }
+
+    const nearbyCategory = await readCategoryNearLabel(label)
+
+    if (nearbyCategory) {
+      details.push(`${labelEntry.name} nearby value: ${truncateDebugText(nearbyCategory)}`)
+    }
+
+    const nearestContainer = label.locator("xpath=ancestor::*[self::div or self::section or self::li][1]").first()
+    const nearestContainerText = await nearestContainer.innerText().catch(() => "")
+
+    if (nearestContainerText.trim().length > 0) {
+      details.push(`${labelEntry.name} container: ${truncateDebugText(normalizeText(nearestContainerText))}`)
+    }
+  }
+
+  const genericCategoryMentions = await scope
+    .locator("main :text-matches('category', 'i'), :text-matches('category', 'i')")
+    .evaluateAll((elements, maxLength) => {
+      const normalize = (value: string) => value.replace(/\s+/g, " ").trim()
+      const seen = new Set<string>()
+      const snippets: string[] = []
+
+      for (const element of elements) {
+        const text = normalize(element.textContent ?? "")
+
+        if (!text || seen.has(text)) {
+          continue
+        }
+
+        seen.add(text)
+        snippets.push(text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text)
+
+        if (snippets.length === 5) {
+          break
+        }
+      }
+
+      return snippets
+    }, CATEGORY_DEBUG_TEXT_LIMIT)
+    .catch(() => [] as string[])
+
+  if (genericCategoryMentions.length > 0) {
+    details.push(`category mentions: ${genericCategoryMentions.join(" | ")}`)
+  }
+
+  return details
 }
 
 /** Detects whether the tag is already visible on the current product page. */
@@ -317,6 +668,73 @@ const waitForAdminShell = async (page: Page) => {
   await page.locator("main").first().waitFor({ state: "visible", timeout: 30000 })
 }
 
+/** Waits for the Shopify product form to finish rendering before field reads begin. */
+const waitForProductDetails = async (page: Page) => {
+  await waitForLoadingIndicatorsToClear(getLoadingLocators(page))
+  await waitForProductDetailOutcome(page)
+}
+
+/** Waits until Shopify shows stable product-detail markers after a product page navigation. */
+const waitForProductDetailOutcome = async (page: Page) => {
+  const startedAt = Date.now()
+  const timeoutMs = 30000
+  let stableChecks = 0
+  let previousMarkerCount = -1
+
+  while (Date.now() - startedAt < timeoutMs) {
+    const [markerCount, loadingVisible] = await Promise.all([
+      countVisibleProductDetailMarkers(page),
+      isAnyLocatorVisible(getLoadingLocators(page)),
+    ])
+
+    if (!loadingVisible && markerCount > 0) {
+      if (markerCount === previousMarkerCount) {
+        stableChecks += 1
+      } else {
+        stableChecks = 0
+        previousMarkerCount = markerCount
+      }
+
+      if (stableChecks >= 2) {
+        return
+      }
+    }
+
+    await wait(300)
+  }
+
+  throw new Error("Timed out waiting for Shopify product details to finish loading")
+}
+
+/** Counts visible product-detail markers across the page and any child frames. */
+const countVisibleProductDetailMarkers = async (page: Page) => {
+  let visibleMarkerCount = 0
+
+  for (const scope of getCategoryScopes(page)) {
+    const markers = [
+      scope.getByRole("combobox", { name: /tags/i }),
+      scope.getByLabel(/tags/i),
+      scope.getByText(/^Product organization$/i),
+      scope.getByText(/^Inventory$/i),
+      scope.getByText(/^Category$/i),
+      scope.getByText(/^Product category$/i),
+    ]
+
+    for (const marker of markers) {
+      if (await marker.first().isVisible().catch(() => false)) {
+        visibleMarkerCount += 1
+      }
+    }
+  }
+
+  return visibleMarkerCount
+}
+
+/** Returns the common Shopify loading indicators used during search and product-page hydration. */
+const getLoadingLocators = (page: Page) => {
+  return [page.locator("main [aria-busy='true']"), page.getByRole("progressbar"), page.getByText(/loading/i)]
+}
+
 /** Checks whether the current page appears to be the Shopify products admin page. */
 const isProductsPage = async (page: Page) => {
   const url = page.url()
@@ -328,6 +746,20 @@ const isProductsPage = async (page: Page) => {
   return page.getByRole("heading", { name: /products/i }).first().isVisible().catch(() => false)
 }
 
+/** Returns the main page plus child frames that may hold Shopify product content. */
+const getCategoryScopes = (page: Page) => {
+  return [page, ...page.frames().filter((frame) => frame !== page.mainFrame())]
+}
+
+/** Formats a page or frame target for category debug logs. */
+const describeCategoryScope = (scope: Page | Frame) => {
+  if ("mainFrame" in scope) {
+    return `page url=${scope.url()}`
+  }
+
+  return `frame name=${scope.name() || "(unnamed)"} url=${scope.url()}`
+}
+
 /** Returns the first visible locator from a list of candidate selectors. */
 const firstVisibleLocator = async (locators: Locator[]) => {
   for (const locator of locators) {
@@ -337,6 +769,27 @@ const firstVisibleLocator = async (locators: Locator[]) => {
   }
 
   return null
+}
+
+/** Reads the current value from a field-like locator when possible. */
+const readLocatorValue = async (locator: Locator | null) => {
+  if (!locator) {
+    return null
+  }
+
+  const inputValue = await locator.inputValue().catch(() => "")
+
+  if (inputValue.trim().length > 0) {
+    return inputValue
+  }
+
+  const textContent = await locator.textContent().catch(() => "")
+
+  if (textContent?.trim().length) {
+    return textContent
+  }
+
+  return locator.getAttribute("value")
 }
 
 /** Checks whether any locator in a list is currently visible. */
@@ -355,6 +808,80 @@ const wait = async (milliseconds: number) => {
   await new Promise<void>((resolve) => {
     setTimeout(resolve, milliseconds)
   })
+}
+
+/** Checks whether the CSV status should immediately apply the not-listed tag. */
+const hasNotInAmazonStatus = (status: string) => {
+  return status.toLowerCase().includes("not in amazon")
+}
+
+/** Checks whether the Shopify category should block Amazon listing. */
+const shouldBlockCategory = (category: string) => {
+  const normalizedCategory = category.toLowerCase()
+  return CATEGORY_KEYWORDS.some((keyword) => normalizedCategory.includes(keyword))
+}
+
+/** Rejects suspicious category text that looks like a large page extract instead of a field value. */
+const isLikelyCategoryValue = (value: string) => {
+  const normalizedValue = normalizeText(value)
+
+  if (!normalizedValue || normalizedValue.length > 160) {
+    return false
+  }
+
+  const lowercaseValue = normalizedValue.toLowerCase()
+  const matchedPageLabels = CATEGORY_PAGE_LABELS.filter((label) => lowercaseValue.includes(label)).length
+
+  return matchedPageLabels < 2
+}
+
+/** Checks whether a rendered category candidate looks like Shopify's full breadcrumb text. */
+const isLikelyRenderedCategoryValue = (value: string, baseValue: string) => {
+  if (!value || value === baseValue || !value.includes(baseValue) || value.length > 160) {
+    return false
+  }
+
+  if (value.toLowerCase().includes("determines tax rates")) {
+    return false
+  }
+
+  const lowercaseValue = value.toLowerCase()
+  const matchedPageLabels = CATEGORY_PAGE_LABELS.filter((labelText) => lowercaseValue.includes(labelText)).length
+  return matchedPageLabels < 2
+}
+
+/** Sorts category candidates so the full breadcrumb beats the leaf value or noisy wrappers. */
+const compareCategoryCandidates = (left: string, right: string) => {
+  const leftHasBreadcrumb = left.toLowerCase().includes(" in ")
+  const rightHasBreadcrumb = right.toLowerCase().includes(" in ")
+
+  if (leftHasBreadcrumb !== rightHasBreadcrumb) {
+    return leftHasBreadcrumb ? -1 : 1
+  }
+
+  return left.length - right.length
+}
+
+/** Reads a visible locator value for logging without throwing when the selector misses. */
+const readVisibleLocatorSnapshot = async (locator: Locator) => {
+  const visibleLocator = await firstVisibleLocator([locator])
+
+  if (!visibleLocator) {
+    return null
+  }
+
+  const value = await readLocatorValue(visibleLocator)
+  return value ? truncateDebugText(normalizeText(value)) : "visible but empty"
+}
+
+/** Normalizes extracted UI text before it is used in decisions or logs. */
+const normalizeText = (value: string) => {
+  return value.replace(/\s+/g, " ").trim()
+}
+
+/** Truncates verbose UI text so category debug logs stay readable. */
+const truncateDebugText = (value: string) => {
+  return value.length > CATEGORY_DEBUG_TEXT_LIMIT ? `${value.slice(0, CATEGORY_DEBUG_TEXT_LIMIT - 3)}...` : value
 }
 
 /** Saves a screenshot that can be used to debug a failed barcode run. */

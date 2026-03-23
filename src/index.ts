@@ -1,7 +1,7 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 
-import { getRowsToTag, readInputRows } from "./csv.js"
+import { getRowsToProcess, readInputRows } from "./csv.js"
 import { buildConfig, parseCliOptions } from "./config.js"
 import { initializeShopifySession, processRowsInShopify } from "./shopify.js"
 import type { ProcessResult } from "./types.js"
@@ -22,16 +22,16 @@ const main = async () => {
   }
 
   const rows = await readInputRows(path.resolve(cliOptions.inputPath))
-  const rowsToTag = getRowsToTag(rows)
+  const rowsToProcess = getRowsToProcess(rows)
 
-  if (rowsToTag.length === 0) {
-    console.log("No 'Not in Amazon' rows were found in the input file.")
+  if (rowsToProcess.length === 0) {
+    console.log("No barcodes were found in the input file.")
     return
   }
 
-  console.log(`Loaded ${rows.length} rows and found ${rowsToTag.length} products to tag.`)
+  console.log(`Loaded ${rows.length} rows and found ${rowsToProcess.length} products to evaluate.`)
 
-  const results = await processRowsInShopify(config, rowsToTag)
+  const results = await processRowsInShopify(config, rowsToProcess)
   const reportPath = await writeResultsReport(config.outputDir, results)
 
   console.log(`Finished processing ${results.length} barcodes.`)
