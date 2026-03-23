@@ -15,8 +15,10 @@ It does not automate the Shopify login form. That was intentionally removed beca
 - opens the matching product when exactly one match is found
 - adds `amz not listed` when the CSV status contains `Not in Amazon`
 - otherwise checks the Shopify product category and adds `amz do not list` when the category contains `clothing` or `shoes`
-- writes a run report to `output/results-<timestamp>.tsv`
-- saves failure screenshots to `output/screenshots/`
+- writes a filtered copy of the original input to `output/processedProducts/`
+- removes rows from that processed file when the script would add a new tag in dry-run mode or actually adds one in a real run
+- writes run logs to `output/logs/results-<timestamp>.tsv`
+- saves failure screenshots to `output/logs/screenshots/`
 
 ## Setup
 
@@ -85,6 +87,8 @@ The script evaluates each barcode in this order:
 3. If the category contains `clothing` or `shoes`, it adds `amz do not list`
 4. Otherwise, it skips the product and records the reason in the output report
 
+After the run finishes, the script also writes a processed input file that keeps all original rows except the ones that qualified for a new tag during that run.
+
 Useful flags:
 
 - `--headless` - run without opening the browser window
@@ -96,6 +100,7 @@ Useful flags:
 - The script automates Shopify admin navigation and tagging, but not credential entry.
 - This manual-login-first setup is the main fix for the CAPTCHA loop issue.
 - CSV `Not in Amazon` status always takes priority over the category-based rule.
+- Rows that already had the target Shopify tag stay in the processed file; only rows that would receive a new tag are removed.
 - Shopify may still ask for 2FA or an email code. The script waits up to `SHOPIFY_LOGIN_TIMEOUT_MS` for you to complete that step in the browser.
 - The authenticated browser profile is stored in `.auth/profile`, so later runs can usually skip the login prompt entirely.
 - Avoid `--headless` until you have already completed the one-time manual login.

@@ -136,11 +136,11 @@ const tagProductForReason = async (
   }
 
   if (config.dryRun) {
-    return buildResult(row, "skipped", `Dry run would add tag '${tagName}' (${reason})`)
+    return buildResult(row, "skipped", `Dry run would add tag '${tagName}' (${reason})`, true)
   }
 
   await addTagToProduct(page, tagName)
-  return buildResult(row, "tagged", `Added tag '${tagName}' (${reason})`)
+  return buildResult(row, "tagged", `Added tag '${tagName}' (${reason})`, true)
 }
 
 /** Opens the product list filtered to a specific barcode and collects visible matches. */
@@ -892,13 +892,19 @@ const saveFailureScreenshot = async (page: Page, config: AppConfig, barcode: str
 }
 
 /** Formats a per-row result object for the output report. */
-const buildResult = (row: InputRow, result: ProcessResult["result"], detail: string) => {
+const buildResult = (
+  row: InputRow,
+  result: ProcessResult["result"],
+  detail: string,
+  removeFromProcessedFile = false,
+) => {
   return {
     lineNumber: row.lineNumber,
     barcode: row.barcode,
     inputStatus: row.status,
     result,
     detail,
+    removeFromProcessedFile,
   } satisfies ProcessResult
 }
 

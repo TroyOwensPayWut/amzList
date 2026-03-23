@@ -18,7 +18,9 @@ export type AppConfig = {
   notListedTagName: string
   doNotListTagName: string
   loginTimeoutMs: number
-  outputDir: string
+  outputRootDir: string
+  logsDir: string
+  processedProductsDir: string
   screenshotDir: string
   profileDir: string
   productsUrl: string
@@ -39,6 +41,7 @@ export type ProcessResult = {
   inputStatus: string
   result: ResultStatus
   detail: string
+  removeFromProcessedFile: boolean
 }
 
 export type SearchMatch = {
