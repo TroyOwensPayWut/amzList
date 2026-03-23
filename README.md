@@ -11,6 +11,7 @@ It does not automate the Shopify login form. That was intentionally removed beca
 - reuses a dedicated local browser profile for Shopify auth
 - uses a one-time manual login flow to avoid CAPTCHA loops
 - searches products by barcode
+- waits for Shopify search loading states to finish before reading matches
 - opens the matching product when exactly one match is found
 - adds the `amz not listed` tag if it is not already present
 - writes a run report to `output/results-<timestamp>.tsv`

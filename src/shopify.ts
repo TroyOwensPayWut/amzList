@@ -120,6 +120,7 @@ const findProductMatches = async (page: Page, config: AppConfig, barcode: string
 
   await page.goto(searchUrl, { waitUntil: "domcontentloaded" })
   await waitForAdminShell(page)
+  await waitForSearchResults(page)
 
   if (await page.getByText(/no products found|0 products/i).first().isVisible().catch(() => false)) {
     return []
@@ -148,6 +149,89 @@ const collectSearchMatches = async (page: Page) => {
   }
 
   return Array.from(seen.values())
+}
+
+/** Waits for Shopify product search results to finish loading before reading the page. */
+const waitForSearchResults = async (page: Page) => {
+  const loadingLocators = [
+    page.locator("main [aria-busy='true']"),
+    page.getByRole("progressbar"),
+    page.getByText(/loading/i),
+  ]
+
+  await waitForLoadingIndicatorsToClear(loadingLocators)
+  await waitForSearchOutcome(page)
+  await waitForStableProductLinkCount(page)
+}
+
+/** Waits until common Shopify loading indicators are no longer visible. */
+const waitForLoadingIndicatorsToClear = async (locators: Locator[]) => {
+  const startedAt = Date.now()
+  const timeoutMs = 30000
+
+  while (Date.now() - startedAt < timeoutMs) {
+    const loadingVisible = await isAnyLocatorVisible(locators)
+
+    if (!loadingVisible) {
+      return
+    }
+
+    await wait(250)
+  }
+}
+
+/** Waits until Shopify shows either results or an explicit no-results state. */
+const waitForSearchOutcome = async (page: Page) => {
+  const productLinks = page.locator("main a[href*='/products/']")
+  const noResults = page.getByText(/no products found|0 products/i).first()
+  const startedAt = Date.now()
+  const timeoutMs = 30000
+
+  while (Date.now() - startedAt < timeoutMs) {
+    const [linkCount, noResultsVisible, loadingVisible] = await Promise.all([
+      productLinks.count(),
+      noResults.isVisible().catch(() => false),
+      isAnyLocatorVisible([
+        page.locator("main [aria-busy='true']"),
+        page.getByRole("progressbar"),
+        page.getByText(/loading/i),
+      ]),
+    ])
+
+    if (noResultsVisible || (!loadingVisible && linkCount > 0)) {
+      return
+    }
+
+    await wait(250)
+  }
+
+  throw new Error("Timed out waiting for Shopify search results to finish loading")
+}
+
+/** Waits until the number of visible product links stays stable across repeated checks. */
+const waitForStableProductLinkCount = async (page: Page) => {
+  const productLinks = page.locator("main a[href*='/products/']")
+  let previousCount = -1
+  let stableChecks = 0
+  const startedAt = Date.now()
+  const timeoutMs = 5000
+
+  while (Date.now() - startedAt < timeoutMs) {
+    const currentCount = await productLinks.count()
+
+    if (currentCount === previousCount) {
+      stableChecks += 1
+    } else {
+      stableChecks = 0
+      previousCount = currentCount
+    }
+
+    if (stableChecks >= 2) {
+      return
+    }
+
+    await wait(300)
+  }
 }
 
 /** Opens a single matched Shopify product page. */
@@ -253,6 +337,24 @@ const firstVisibleLocator = async (locators: Locator[]) => {
   }
 
   return null
+}
+
+/** Checks whether any locator in a list is currently visible. */
+const isAnyLocatorVisible = async (locators: Locator[]) => {
+  for (const locator of locators) {
+    if (await locator.first().isVisible().catch(() => false)) {
+      return true
+    }
+  }
+
+  return false
+}
+
+/** Pauses briefly so the Shopify UI has time to settle between polling attempts. */
+const wait = async (milliseconds: number) => {
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, milliseconds)
+  })
 }
 
 /** Saves a screenshot that can be used to debug a failed barcode run. */
