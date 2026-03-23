@@ -599,35 +599,31 @@ const productAlreadyHasTag = async (page: Page, tagName: string) => {
 
 /** Adds a tag to the current Shopify product page and saves the edit. */
 const addTagToProduct = async (page: Page, tagName: string) => {
-  const tagsInput = await firstVisibleLocator([
-    page.getByRole("combobox", { name: /tags/i }),
-    page.getByLabel(/tags/i),
-    page.locator("input[aria-label*='Tags']"),
-    page.locator("input[placeholder*='Tags']"),
-    page.locator("input[name*='tag']"),
-  ])
+  const tagsInput = await findEditableTagsInput(page)
 
   if (!tagsInput) {
     throw new Error("Could not find the Shopify tags input on the product page")
   }
 
   await tagsInput.click()
-  await tagsInput.fill(tagName)
-  await page.keyboard.press("Enter")
+  await clearTagsInput(tagsInput)
+  await tagsInput.pressSequentially(tagName, { delay: 60 })
+  await wait(150)
+  await tagsInput.press("Enter")
 
-  const addOption = page.getByRole("option", { name: new RegExp(escapeRegex(tagName), "i") }).first()
+  const tagCommitted = await waitForTagCommit(page, tagName)
 
-  if (await addOption.isVisible().catch(() => false)) {
-    await addOption.click()
+  if (!tagCommitted) {
+    const pendingValue = await readLocatorValue(tagsInput)
+    throw new Error(`Shopify did not show the tag '${tagName}' after entry. Pending field value: '${normalizeText(pendingValue ?? "") || "(empty)"}'`)
   }
 
-  const saveButton = await firstVisibleLocator([
-    page.getByRole("button", { name: /^save$/i }),
-    page.getByRole("button", { name: /save/i }),
-  ])
+  await waitForLoadingIndicatorsToClear(getLoadingLocators(page))
+
+  const saveButton = await waitForEnabledSaveButton(page)
 
   if (!saveButton) {
-    throw new Error("Could not find the Shopify save button on the product page")
+    throw new Error(`Could not find an enabled Shopify save button after adding tag '${tagName}'`)
   }
 
   await saveButton.click()
@@ -763,12 +759,133 @@ const describeCategoryScope = (scope: Page | Frame) => {
 /** Returns the first visible locator from a list of candidate selectors. */
 const firstVisibleLocator = async (locators: Locator[]) => {
   for (const locator of locators) {
-    if (await locator.first().isVisible().catch(() => false)) {
-      return locator.first()
+    const count = await locator.count().catch(() => 0)
+
+    for (let index = 0; index < count; index += 1) {
+      const candidate = locator.nth(index)
+
+      if (await candidate.isVisible().catch(() => false)) {
+        return candidate
+      }
     }
   }
 
   return null
+}
+
+/** Returns the first locator that is both visible and enabled. */
+const firstEnabledVisibleLocator = async (locators: Locator[]) => {
+  for (const locator of locators) {
+    const count = await locator.count().catch(() => 0)
+
+    for (let index = 0; index < count; index += 1) {
+      const candidate = locator.nth(index)
+
+      if (!(await candidate.isVisible().catch(() => false))) {
+        continue
+      }
+
+      if (await candidate.isDisabled().catch(() => false)) {
+        continue
+      }
+
+      return candidate
+    }
+  }
+
+  return null
+}
+
+/** Finds the editable Shopify tags textbox instead of a non-editable combobox wrapper. */
+const findEditableTagsInput = async (page: Page) => {
+  const directInput = await firstVisibleLocator([
+    page.getByRole("textbox", { name: /tags/i }),
+    page.locator("input[aria-label*='Tags']"),
+    page.locator("input[placeholder*='Tags']"),
+    page.locator("input[name*='tag']"),
+    page.locator("[contenteditable='true'][aria-label*='Tags']"),
+  ])
+
+  if (directInput) {
+    return directInput
+  }
+
+  const tagsField = await firstVisibleLocator([
+    page.getByRole("combobox", { name: /tags/i }),
+    page.getByLabel(/tags/i),
+  ])
+
+  if (!tagsField) {
+    return null
+  }
+
+  return firstVisibleLocator([
+    tagsField.locator("input"),
+    tagsField.locator("textarea"),
+    tagsField.locator("[contenteditable='true']"),
+  ])
+}
+
+/** Clears any pending text from the Shopify tags input before typing a new tag. */
+const clearTagsInput = async (tagsInput: Locator) => {
+  await tagsInput.press("ControlOrMeta+A").catch(() => undefined)
+  await tagsInput.press("Backspace").catch(() => undefined)
+  await tagsInput.press("Delete").catch(() => undefined)
+}
+
+/** Waits until Shopify shows the new tag or enables save after tag entry. */
+const waitForTagCommit = async (page: Page, tagName: string) => {
+  const escapedTagName = escapeRegex(tagName)
+  const tagLocator = page.getByText(new RegExp(`^${escapedTagName}$`, "i")).first()
+  const saveLocators = [
+    page.getByRole("button", { name: /^save$/i }),
+    page.getByRole("button", { name: /save/i }),
+  ]
+  const startedAt = Date.now()
+  const timeoutMs = 10000
+
+  while (Date.now() - startedAt < timeoutMs) {
+    if (await tagLocator.isVisible().catch(() => false)) {
+      return true
+    }
+
+    if (await hasEnabledVisibleLocator(saveLocators)) {
+      return true
+    }
+
+    await wait(200)
+  }
+
+  return false
+}
+
+/** Waits until Shopify exposes an enabled save button after form edits settle. */
+const waitForEnabledSaveButton = async (page: Page) => {
+  const saveLocators = [
+    page.getByRole("button", { name: /^save$/i }),
+    page.getByRole("button", { name: /save/i }),
+  ]
+  const startedAt = Date.now()
+  const timeoutMs = 10000
+
+  while (Date.now() - startedAt < timeoutMs) {
+    await waitForLoadingIndicatorsToClear(getLoadingLocators(page))
+
+    const saveButton = await firstEnabledVisibleLocator(saveLocators)
+
+    if (saveButton) {
+      return saveButton
+    }
+
+    await wait(200)
+  }
+
+  return null
+}
+
+/** Checks whether any locator in a list is currently visible and enabled. */
+const hasEnabledVisibleLocator = async (locators: Locator[]) => {
+  return (await firstEnabledVisibleLocator(locators)) !== null
 }
 
 /** Reads the current value from a field-like locator when possible. */

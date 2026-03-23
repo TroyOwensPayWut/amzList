@@ -16,7 +16,7 @@ It does not automate the Shopify login form. That was intentionally removed beca
 - adds `amz not listed` when the CSV status contains `Not in Amazon`
 - otherwise checks the Shopify product category and adds `amz do not list` when the category contains `clothing` or `shoes`
 - writes a filtered copy of the original input to `output/processedProducts/`
-- removes rows from that processed file when the product qualifies for a tag, including dry-run matches, newly tagged products, and products that already had the matching tag
+- removes rows from that processed file when the row has no barcode or the product qualifies for a tag, including dry-run matches, newly tagged products, and products that already had the matching tag
 - writes run logs to `output/logs/results-<timestamp>.tsv`
 - saves failure screenshots to `output/logs/screenshots/`
 
@@ -87,7 +87,7 @@ The script evaluates each barcode in this order:
 3. If the category contains `clothing` or `shoes`, it adds `amz do not list`
 4. Otherwise, it skips the product and records the reason in the output report
 
-After the run finishes, the script also writes a processed input file that keeps all original rows except the ones that qualified for a new tag during that run.
+After the run finishes, the script also writes a processed input file that keeps only rows with a barcode that did not qualify for one of the tagging rules.
 
 Useful flags:
 
@@ -100,6 +100,7 @@ Useful flags:
 - The script automates Shopify admin navigation and tagging, but not credential entry.
 - This manual-login-first setup is the main fix for the CAPTCHA loop issue.
 - CSV `Not in Amazon` status always takes priority over the category-based rule.
+- Rows without a barcode are omitted from the processed file.
 - Rows are removed from the processed file whenever they qualify for one of the tagging rules, even if Shopify already had the matching tag.
 - Shopify may still ask for 2FA or an email code. The script waits up to `SHOPIFY_LOGIN_TIMEOUT_MS` for you to complete that step in the browser.
 - The authenticated browser profile is stored in `.auth/profile`, so later runs can usually skip the login prompt entirely.

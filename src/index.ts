@@ -26,7 +26,9 @@ const main = async () => {
   const rowsToProcess = getRowsToProcess(rows)
 
   if (rowsToProcess.length === 0) {
+    const processedFilePath = await writeProcessedProductsFile(config.processedProductsDir, inputPath, rows, [])
     console.log("No barcodes were found in the input file.")
+    console.log(`Processed file written to ${processedFilePath}`)
     return
   }
 
@@ -65,7 +67,7 @@ const writeResultsReport = async (outputDir: string, results: ProcessResult[]) =
   return filePath
 }
 
-/** Writes a filtered copy of the original input without rows that would receive a new tag. */
+/** Writes a filtered copy of the original input without removable rows. */
 const writeProcessedProductsFile = async (
   outputDir: string,
   inputPath: string,
@@ -77,7 +79,7 @@ const writeProcessedProductsFile = async (
   const removedLineNumbers = new Set<number>(
     results.filter((result) => result.removeFromProcessedFile).map((result) => result.lineNumber),
   )
-  const remainingRows = rows.filter((row) => !removedLineNumbers.has(row.lineNumber))
+  const remainingRows = rows.filter((row) => row.barcode.length > 0 && !removedLineNumbers.has(row.lineNumber))
   const filePath = path.join(outputDir, buildProcessedFileName(inputPath))
   const fileContents = remainingRows.map((row) => row.rawLine).join("\n")
 
