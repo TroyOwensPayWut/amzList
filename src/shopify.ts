@@ -628,12 +628,9 @@ const addTagToProduct = async (page: Page, tagName: string) => {
   }
 
   await saveButton.click()
-  await page.waitForLoadState("networkidle")
+  const saveCompleted = await waitForSaveCompletion(page)
 
-  const saveConfirmationVisible = await page.getByText(/saved|changes saved/i).first().isVisible().catch(() => false)
-  const buttonDisabled = await saveButton.isDisabled().catch(() => false)
-
-  if (!saveConfirmationVisible && !buttonDisabled) {
+  if (!saveCompleted) {
     throw new Error("Shopify did not confirm that the product was saved")
   }
 }
@@ -882,6 +879,33 @@ const waitForEnabledSaveButton = async (page: Page) => {
   }
 
   return null
+}
+
+/** Waits until Shopify confirms the save or the save button returns to an idle state. */
+const waitForSaveCompletion = async (page: Page) => {
+  const saveConfirmation = page.getByText(/saved|changes saved/i).first()
+  const saveLocators = [
+    page.getByRole("button", { name: /^save$/i }),
+    page.getByRole("button", { name: /save/i }),
+  ]
+  const startedAt = Date.now()
+  const timeoutMs = 15000
+
+  while (Date.now() - startedAt < timeoutMs) {
+    await waitForLoadingIndicatorsToClear(getLoadingLocators(page))
+
+    if (await saveConfirmation.isVisible().catch(() => false)) {
+      return true
+    }
+
+    if (!(await hasEnabledVisibleLocator(saveLocators))) {
+      return true
+    }
+
+    await wait(200)
+  }
+
+  return false
 }
 
 /** Checks whether any locator in a list is currently visible and enabled. */
