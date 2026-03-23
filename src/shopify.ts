@@ -608,7 +608,8 @@ const addTagToProduct = async (page: Page, tagName: string) => {
   await tagsInput.click()
   await clearTagsInput(tagsInput)
   await tagsInput.pressSequentially(tagName, { delay: 60 })
-  await wait(150)
+  await wait(500)
+  await waitForLoadingIndicatorsToClear(getLoadingLocators(page))
   await tagsInput.press("Enter")
 
   const tagCommitted = await waitForTagCommit(page, tagName)
