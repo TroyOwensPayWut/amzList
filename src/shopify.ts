@@ -132,7 +132,7 @@ const tagProductForReason = async (
   config: AppConfig,
 ) => {
   if (await productAlreadyHasTag(page, tagName)) {
-    return buildResult(row, "already_tagged", `Product already has tag '${tagName}' (${reason})`)
+    return buildResult(row, "already_tagged", `Product already has tag '${tagName}' (${reason})`, true)
   }
 
   if (config.dryRun) {
