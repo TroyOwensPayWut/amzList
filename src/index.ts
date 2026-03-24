@@ -1,6 +1,5 @@
 import fs from "node:fs/promises"
 import path from "node:path"
-
 import { detectDelimiter, formatDelimitedLine, getRowsToProcess, parseDelimitedLine, readInputRows } from "./csv.js"
 import { buildConfig, parseCliOptions } from "./config.js"
 import { initializeShopifySession, processRowsInShopify } from "./shopify.js"
@@ -26,7 +25,7 @@ const main = async () => {
   const rowsToProcess = getRowsToProcess(rows)
 
   if (rowsToProcess.length === 0) {
-    const processedFilePath = await writeProcessedProductsFile(config.processedProductsDir, inputPath, rows, [])
+    const processedFilePath = await writeProcessedProductsFile(config.processedProductsDir, rows, [])
     console.log("No barcodes were found in the input file.")
     console.log(`Processed file written to ${processedFilePath}`)
     return
@@ -37,7 +36,7 @@ const main = async () => {
   const results = await processRowsInShopify(config, rowsToProcess)
   const [reportPath, processedFilePath] = await Promise.all([
     writeResultsReport(config.logsDir, results),
-    writeProcessedProductsFile(config.processedProductsDir, inputPath, rows, results),
+    writeProcessedProductsFile(config.processedProductsDir, rows, results),
   ])
 
   console.log(`Finished processing ${results.length} barcodes.`)
@@ -70,7 +69,6 @@ const writeResultsReport = async (outputDir: string, results: ProcessResult[]) =
 /** Writes a filtered copy of the original input without removable rows. */
 const writeProcessedProductsFile = async (
   outputDir: string,
-  inputPath: string,
   rows: InputRow[],
   results: ProcessResult[],
 ) => {
@@ -83,7 +81,7 @@ const writeProcessedProductsFile = async (
     results.map((result) => [result.lineNumber, result.exportBarcode]),
   )
   const remainingRows = rows.filter((row) => row.barcode.length > 0 && !removedLineNumbers.has(row.lineNumber))
-  const filePath = path.join(outputDir, buildProcessedFileName(inputPath))
+  const filePath = `${outputDir}/ProcessedProducts.csv`
   const delimiter = detectDelimiter(rows.map((row) => row.rawLine))
   const fileContents = remainingRows
     .map((row) => {
@@ -101,13 +99,6 @@ const writeProcessedProductsFile = async (
 
   await fs.writeFile(filePath, fileContents.length > 0 ? `${fileContents}\n` : "", "utf8")
   return filePath
-}
-
-/** Builds a processed-file name that keeps the original extension when possible. */
-const buildProcessedFileName = (inputPath: string) => {
-  const parsedPath = path.parse(inputPath)
-  const extension = parsedPath.ext === ".csv" || parsedPath.ext === ".tsv" ? parsedPath.ext : ".csv"
-  return `${parsedPath.name}-processed-${Date.now()}${extension}`
 }
 
 /** Normalizes tab-delimited output cells so the report stays well-formed. */
