@@ -1,7 +1,7 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 
-import { chromium, type Frame, type Locator, type Page } from "playwright"
+import { chromium, type BrowserContext, type Frame, type Locator, type Page } from "playwright"
 
 import type { AppConfig, InputRow, ProcessResult, SearchMatch } from "./types.js"
 
@@ -15,21 +15,40 @@ export const processRowsInShopify = async (config: AppConfig, rows: InputRow[]) 
   await fs.mkdir(config.profileDir, { recursive: true })
   await fs.mkdir(config.screenshotDir, { recursive: true })
 
-  const context = await createContext(config)
+  const context = await createAuthenticatedContext(config)
 
   try {
-    const page = await context.newPage()
-    await ensureLoggedIn(page, config)
+    return processRowsInContext(context, config, rows)
+  } finally {
+    await context.close()
+  }
+}
 
-    const results: ProcessResult[] = []
+/** Runs multiple row batches in a single authenticated browser context. */
+export const processRowFilesInShopify = async (config: AppConfig, rowGroups: InputRow[][]) => {
+  await fs.mkdir(config.profileDir, { recursive: true })
+  await fs.mkdir(config.screenshotDir, { recursive: true })
 
-    for (const row of rows) {
-      const result = await processSingleRow(page, config, row)
-      results.push(result)
-      console.log(`[${result.result}] ${row.barcode} - ${result.detail}`)
+  const context = await createAuthenticatedContext(config)
+
+  try {
+    const outcomes: FileProcessingOutcome[] = []
+
+    for (const rows of rowGroups) {
+      try {
+        outcomes.push({
+          results: await processRowsInContext(context, config, rows),
+        })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        const page = context.pages()[0] ?? (await context.newPage())
+
+        await ensureLoggedIn(page, config).catch(() => undefined)
+        outcomes.push({ error: message, results: [] })
+      }
     }
 
-    return results
+    return outcomes
   } finally {
     await context.close()
   }
@@ -63,6 +82,39 @@ const createContext = async (config: AppConfig) => {
     viewport: { width: 1440, height: 960 },
     args: ["--disable-blink-features=AutomationControlled"],
   })
+}
+
+/** Creates an authenticated browser context that can be reused across multiple files. */
+const createAuthenticatedContext = async (config: AppConfig) => {
+  const context = await createContext(config)
+
+  try {
+    const page = context.pages()[0] ?? (await context.newPage())
+    await ensureLoggedIn(page, config)
+    return context
+  } catch (error) {
+    await context.close()
+    throw error
+  }
+}
+
+/** Processes rows using an existing authenticated browser context. */
+const processRowsInContext = async (context: BrowserContext, config: AppConfig, rows: InputRow[]) => {
+  const page = context.pages()[0] ?? (await context.newPage())
+  const results: ProcessResult[] = []
+
+  for (const row of rows) {
+    const result = await processSingleRow(page, config, row)
+    results.push(result)
+    console.log(`[${result.result}] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
+  }
+
+  return results
+}
+
+type FileProcessingOutcome = {
+  error?: string
+  results: ProcessResult[]
 }
 
 /** Opens Shopify and waits for a valid authenticated admin session. */
@@ -1079,6 +1131,7 @@ const buildResult = (
   exportBarcode = row.barcode,
 ) => {
   return {
+    sourceFileName: row.sourceFileName,
     lineNumber: row.lineNumber,
     barcode: row.barcode,
     exportBarcode,

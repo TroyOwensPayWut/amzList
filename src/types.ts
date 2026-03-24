@@ -1,4 +1,6 @@
 export type InputRow = {
+  sourceFileName: string
+  sourceFilePath: string
   lineNumber: number
   barcode: string
   status: string
@@ -6,7 +8,6 @@ export type InputRow = {
 }
 
 export type CliOptions = {
-  inputPath?: string
   dryRun: boolean
   headless: boolean
   authOnly: boolean
@@ -21,6 +22,8 @@ export type AppConfig = {
   outputRootDir: string
   logsDir: string
   processedProductsDir: string
+  inputsDir: string
+  archivedInputsDir: string
   screenshotDir: string
   profileDir: string
   productsUrl: string
@@ -36,6 +39,7 @@ export type ResultStatus =
   | "error"
 
 export type ProcessResult = {
+  sourceFileName: string
   lineNumber: number
   barcode: string
   exportBarcode: string

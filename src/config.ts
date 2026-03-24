@@ -19,12 +19,6 @@ export const parseCliOptions = () => {
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
 
-    if (arg === "--input") {
-      options.inputPath = args[index + 1]
-      index += 1
-      continue
-    }
-
     if (arg === "--dry-run") {
       options.dryRun = true
       continue
@@ -55,10 +49,6 @@ export const parseCliOptions = () => {
     throw new Error(`Unknown argument: ${arg}`)
   }
 
-  if (!options.authOnly && !options.inputPath) {
-    throw new Error("Missing required argument: --input path/to/file.tsv")
-  }
-
   return options as CliOptions
 }
 
@@ -71,6 +61,8 @@ export const buildConfig = (cliOptions: CliOptions) => {
   const outputRootDir = path.resolve(process.cwd(), "output")
   const logsDir = path.join(outputRootDir, "logs")
   const processedProductsDir = path.join(outputRootDir, "processedProducts")
+  const inputsDir = path.resolve(process.cwd(), "inputs")
+  const archivedInputsDir = path.join(inputsDir, "archive")
   const screenshotDir = path.join(logsDir, "screenshots")
   const profileDir = path.resolve(process.cwd(), ".auth", "profile")
   const productsUrl = `https://${shopDomain}/admin/products`
@@ -89,6 +81,8 @@ export const buildConfig = (cliOptions: CliOptions) => {
     outputRootDir,
     logsDir,
     processedProductsDir,
+    inputsDir,
+    archivedInputsDir,
     screenshotDir,
     profileDir,
     productsUrl,

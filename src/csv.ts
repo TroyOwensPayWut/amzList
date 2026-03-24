@@ -1,4 +1,5 @@
 import fs from "node:fs/promises"
+import path from "node:path"
 
 import type { InputRow } from "./types.js"
 
@@ -6,6 +7,7 @@ import type { InputRow } from "./types.js"
 export const readInputRows = async (filePath: string) => {
   const fileContents = await fs.readFile(filePath, "utf8")
   const rawLines = fileContents.split(/\r?\n/).filter((line) => line.trim().length > 0)
+  const sourceFileName = path.basename(filePath)
 
   if (rawLines.length === 0) {
     throw new Error("The input file is empty")
@@ -19,6 +21,8 @@ export const readInputRows = async (filePath: string) => {
     const status = fields.slice(1).join(delimiter).trim()
 
     return {
+      sourceFileName,
+      sourceFilePath: filePath,
       lineNumber: index + 1,
       barcode,
       status,
