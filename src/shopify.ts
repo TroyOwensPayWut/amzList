@@ -6,7 +6,7 @@ import { chromium, type Frame, type Locator, type Page } from "playwright"
 import type { AppConfig, InputRow, ProcessResult, SearchMatch } from "./types.js"
 
 const PRODUCT_LINK_PATTERN = /\/products\/\d+/
-const CATEGORY_KEYWORDS = ["clothing", "shoes"] as const
+const CATEGORY_KEYWORDS = ["clothing", "shoes", "pants"] as const
 const CATEGORY_PAGE_LABELS = ["description", "media", "price", "inventory", "variants", "save"] as const
 const CATEGORY_DEBUG_TEXT_LIMIT = 400
 
@@ -123,7 +123,7 @@ const processSingleRow = async (page: Page, config: AppConfig, row: InputRow) =>
       return buildResult(
         row,
         "skipped",
-        `Product category '${category}' does not match clothing/shoes rules`,
+        `Product category '${category}' does not match clothing/shoes/pants rules`,
         false,
         resolvedBarcode,
       )
@@ -133,7 +133,7 @@ const processSingleRow = async (page: Page, config: AppConfig, row: InputRow) =>
       page,
       row,
       config.doNotListTagName,
-      `Product category '${category}' matched clothing/shoes rules`,
+      `Product category '${category}' matched clothing/shoes/pants rules`,
       config,
       resolvedBarcode,
     )

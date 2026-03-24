@@ -14,7 +14,7 @@ It does not automate the Shopify login form. That was intentionally removed beca
 - waits for Shopify search loading states to finish before reading matches
 - opens the matching product when exactly one match is found
 - adds `amz not listed` when the CSV status contains `Not in Amazon`
-- otherwise checks the Shopify product category and adds `amz do not list` when the category contains `clothing` or `shoes`
+- otherwise checks the Shopify product category and adds `amz do not list` when the category contains `clothing`, `shoes`, or `pants`
 - writes a filtered copy of the original input to `output/processedProducts/`
 - removes rows from that processed file when the row has no barcode or the product qualifies for a tag, including dry-run matches, newly tagged products, and products that already had the matching tag
 - writes run logs to `output/logs/results-<timestamp>.tsv`
@@ -84,7 +84,7 @@ The script evaluates each barcode in this order:
 
 1. If the CSV status contains `Not in Amazon`, it adds `amz not listed` and does not check the product category
 2. Otherwise, it reads the Shopify product category
-3. If the category contains `clothing` or `shoes`, it adds `amz do not list`
+3. If the category contains `clothing`, `shoes`, or `pants`, it adds `amz do not list`
 4. Otherwise, it skips the product and records the reason in the output report
 
 After the run finishes, the script also writes a processed input file that keeps only rows with a barcode that did not qualify for one of the tagging rules.
