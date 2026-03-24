@@ -38,6 +38,7 @@ export type ResultStatus =
 export type ProcessResult = {
   lineNumber: number
   barcode: string
+  exportBarcode: string
   inputStatus: string
   result: ResultStatus
   detail: string

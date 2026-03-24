@@ -1,7 +1,7 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 
-import { getRowsToProcess, readInputRows } from "./csv.js"
+import { detectDelimiter, formatDelimitedLine, getRowsToProcess, parseDelimitedLine, readInputRows } from "./csv.js"
 import { buildConfig, parseCliOptions } from "./config.js"
 import { initializeShopifySession, processRowsInShopify } from "./shopify.js"
 import type { InputRow, ProcessResult } from "./types.js"
@@ -79,9 +79,25 @@ const writeProcessedProductsFile = async (
   const removedLineNumbers = new Set<number>(
     results.filter((result) => result.removeFromProcessedFile).map((result) => result.lineNumber),
   )
+  const exportBarcodeByLineNumber = new Map<number, string>(
+    results.map((result) => [result.lineNumber, result.exportBarcode]),
+  )
   const remainingRows = rows.filter((row) => row.barcode.length > 0 && !removedLineNumbers.has(row.lineNumber))
   const filePath = path.join(outputDir, buildProcessedFileName(inputPath))
-  const fileContents = remainingRows.map((row) => row.rawLine).join("\n")
+  const delimiter = detectDelimiter(rows.map((row) => row.rawLine))
+  const fileContents = remainingRows
+    .map((row) => {
+      const exportBarcode = exportBarcodeByLineNumber.get(row.lineNumber)
+
+      if (!exportBarcode || exportBarcode === row.barcode) {
+        return row.rawLine
+      }
+
+      const fields = parseDelimitedLine(row.rawLine, delimiter)
+      fields[0] = exportBarcode
+      return formatDelimitedLine(fields, delimiter)
+    })
+    .join("\n")
 
   await fs.writeFile(filePath, fileContents.length > 0 ? `${fileContents}\n` : "", "utf8")
   return filePath

@@ -88,34 +88,55 @@ const processSingleRow = async (page: Page, config: AppConfig, row: InputRow) =>
   }
 
   try {
-    const matches = await findProductMatchesWithLeadingZeroFallback(page, config, row.barcode)
+    const searchResult = await findProductMatchesWithLeadingZeroFallback(page, config, row.barcode)
+    const { barcode: resolvedBarcode, matches } = searchResult
 
     if (matches.length === 0) {
       return buildResult(row, "not_found", "No Shopify product found for barcode")
     }
 
     if (matches.length > 1) {
-      return buildResult(row, "multiple_matches", `Found ${matches.length} possible Shopify products`)
+      return buildResult(row, "multiple_matches", `Found ${matches.length} possible Shopify products`, false, resolvedBarcode)
     }
 
     await openMatch(page, matches[0])
 
     if (hasNotInAmazonStatus(row.status)) {
-      return tagProductForReason(page, row, config.notListedTagName, "CSV status contains 'Not in Amazon'", config)
+      return tagProductForReason(
+        page,
+        row,
+        config.notListedTagName,
+        "CSV status contains 'Not in Amazon'",
+        config,
+        resolvedBarcode,
+      )
     }
 
     const category = await getProductCategory(page)
 
     if (!category) {
       await logCategoryLookupFailure(page, row.barcode)
-      return buildResult(row, "skipped", "Product category was not found; no tag applied")
+      return buildResult(row, "skipped", "Product category was not found; no tag applied", false, resolvedBarcode)
     }
 
     if (!shouldBlockCategory(category)) {
-      return buildResult(row, "skipped", `Product category '${category}' does not match clothing/shoes rules`)
+      return buildResult(
+        row,
+        "skipped",
+        `Product category '${category}' does not match clothing/shoes rules`,
+        false,
+        resolvedBarcode,
+      )
     }
 
-    return tagProductForReason(page, row, config.doNotListTagName, `Product category '${category}' matched clothing/shoes rules`, config)
+    return tagProductForReason(
+      page,
+      row,
+      config.doNotListTagName,
+      `Product category '${category}' matched clothing/shoes rules`,
+      config,
+      resolvedBarcode,
+    )
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     await saveFailureScreenshot(page, config, row.barcode)
@@ -130,17 +151,18 @@ const tagProductForReason = async (
   tagName: string,
   reason: string,
   config: AppConfig,
+  resolvedBarcode: string,
 ) => {
   if (await productAlreadyHasTag(page, tagName)) {
-    return buildResult(row, "already_tagged", `Product already has tag '${tagName}' (${reason})`, true)
+    return buildResult(row, "already_tagged", `Product already has tag '${tagName}' (${reason})`, true, resolvedBarcode)
   }
 
   if (config.dryRun) {
-    return buildResult(row, "skipped", `Dry run would add tag '${tagName}' (${reason})`, true)
+    return buildResult(row, "skipped", `Dry run would add tag '${tagName}' (${reason})`, true, resolvedBarcode)
   }
 
   await addTagToProduct(page, tagName)
-  return buildResult(row, "tagged", `Added tag '${tagName}' (${reason})`, true)
+  return buildResult(row, "tagged", `Added tag '${tagName}' (${reason})`, true, resolvedBarcode)
 }
 
 /** Searches for a barcode, retrying with up to 3 prepended zeros until a match is found. */
@@ -151,11 +173,11 @@ const findProductMatchesWithLeadingZeroFallback = async (page: Page, config: App
     const matches = await findProductMatches(page, config, attemptBarcode)
 
     if (matches.length > 0) {
-      return matches
+      return { barcode: attemptBarcode, matches }
     }
   }
 
-  return []
+  return { barcode, matches: [] }
 }
 
 /** Opens the product list filtered to a specific barcode and collects visible matches. */
@@ -1054,10 +1076,12 @@ const buildResult = (
   result: ProcessResult["result"],
   detail: string,
   removeFromProcessedFile = false,
+  exportBarcode = row.barcode,
 ) => {
   return {
     lineNumber: row.lineNumber,
     barcode: row.barcode,
+    exportBarcode,
     inputStatus: row.status,
     result,
     detail,

@@ -33,7 +33,7 @@ export const getRowsToProcess = (rows: InputRow[]) => {
 }
 
 /** Detects whether the file is tab-delimited or comma-delimited. */
-const detectDelimiter = (lines: string[]) => {
+export const detectDelimiter = (lines: string[]) => {
   const firstLine = lines[0] || ""
 
   if (firstLine.includes("\t")) {
@@ -44,7 +44,7 @@ const detectDelimiter = (lines: string[]) => {
 }
 
 /** Parses a single delimited line while honoring quoted fields. */
-const parseDelimitedLine = (line: string, delimiter: string) => {
+export const parseDelimitedLine = (line: string, delimiter: string) => {
   const fields: string[] = []
   let currentField = ""
   let insideQuotes = false
@@ -75,4 +75,17 @@ const parseDelimitedLine = (line: string, delimiter: string) => {
 
   fields.push(currentField)
   return fields
+}
+
+/** Formats fields back into a TSV or CSV row, quoting when required. */
+export const formatDelimitedLine = (fields: string[], delimiter: string) => {
+  return fields
+    .map((field) => {
+      if (!field.includes(delimiter) && !field.includes('"') && !/[\r\n]/.test(field)) {
+        return field
+      }
+
+      return `"${field.replace(/"/g, '""')}"`
+    })
+    .join(delimiter)
 }
