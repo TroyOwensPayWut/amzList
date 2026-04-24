@@ -75,13 +75,20 @@ export const initializeShopifySession = async (config: AppConfig) => {
 
 /** Creates a persistent browser profile that can reuse a real Shopify session. */
 const createContext = async (config: AppConfig) => {
-  return chromium.launchPersistentContext(config.profileDir, {
+  const context = await chromium.launchPersistentContext(config.profileDir, {
     channel: config.browserChannel,
     headless: config.headless,
     slowMo: config.slowMoMs,
     viewport: { width: 1440, height: 960 },
     args: ["--disable-blink-features=AutomationControlled"],
   })
+
+  // tsx/esbuild injects __name() calls to preserve Function.name. Playwright
+  // serialises evaluate callbacks into the browser where that helper is absent.
+  // Defining a no-op shim via a string avoids esbuild transforming it too.
+  await context.addInitScript("window.__name = function(fn) { return fn; };")
+
+  return context
 }
 
 /** Creates an authenticated browser context that can be reused across multiple files. */
