@@ -129,7 +129,7 @@ const processRowsInContext = async (
         results.push(result)
         console.log(`[${result.result}] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
 
-        if (!result.removeFromProcessedFile && row.barcode.length > 0) {
+        if (!result.removeFromProcessedFile && row.barcode.length > 0 && result.result !== "not_found") {
             const searchBarcode = result.exportBarcode || row.barcode
             try {
                 await searchSellerCentralForBarcode(amazonPage, config, searchBarcode)
