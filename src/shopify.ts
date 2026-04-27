@@ -327,6 +327,10 @@ const processSingleRow = async (page: Page, config: AppConfig, row: InputRow) =>
 
         await openMatch(page, matches[0])
 
+        if (await productHasAnyAmzTag(page)) {
+            return buildResult(row, "already_tagged", "Product already has an AMZ tag", true, resolvedBarcode, true)
+        }
+
         if (hasNotInAmazonStatus(row.status)) {
             return tagProductForReason(
                 page,
@@ -817,6 +821,11 @@ const collectCategoryScopeDiagnostics = async (scope: Page | Frame) => {
 const productAlreadyHasTag = async (page: Page, tagName: string) => {
     const escapedTag = escapeRegex(tagName)
     return page.getByText(new RegExp(`^${escapedTag}$`, "i")).first().isVisible().catch(() => false)
+}
+
+/** Detects whether the product page already shows any AMZ-prefixed tag. */
+const productHasAnyAmzTag = async (page: Page) => {
+    return page.getByText(/^AMZ($|[\s:].*)/i).first().isVisible().catch(() => false)
 }
 
 /** Adds a tag to the current Shopify product page and saves the edit. */
