@@ -131,16 +131,24 @@ const processRowsInContext = async (
 
         if (!result.removeFromProcessedFile && row.barcode.length > 0 && result.result !== "not_found") {
             const searchBarcode = result.exportBarcode || row.barcode
+            let amazonHasResults = true
             try {
-                await searchSellerCentralForBarcode(amazonPage, config, searchBarcode)
-                console.log(`[amazon-search] ${row.sourceFileName}:${row.lineNumber} ${searchBarcode} - searched`)
+                const searchOutcome = await searchSellerCentralForBarcode(amazonPage, config, searchBarcode)
+                amazonHasResults = searchOutcome.hasResults
+                console.log(
+                    `[amazon-search] ${row.sourceFileName}:${row.lineNumber} ${searchBarcode} - ${amazonHasResults ? "results" : "no results"}`,
+                )
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error)
                 console.log(`[amazon-search-error] ${row.sourceFileName}:${row.lineNumber} ${searchBarcode} - ${message}`)
             }
 
             if (result.productPageOpened) {
-                await applyOperatorTagDecision(page, config, row, result)
+                if (!amazonHasResults) {
+                    await autoApplyNotListedTag(page, config, row, result)
+                } else {
+                    await applyOperatorTagDecision(page, config, row, result)
+                }
             }
         }
     }
@@ -181,6 +189,38 @@ const applyOperatorTagDecision = async (page: Page, config: AppConfig, row: Inpu
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         console.log(`[tag-error] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${message}`)
+    }
+}
+
+/** Auto-tags the open Shopify product when Amazon search returned zero results. */
+const autoApplyNotListedTag = async (page: Page, config: AppConfig, row: InputRow, result: ProcessResult) => {
+    const tagName = config.notListedTagName
+
+    if (await productAlreadyHasTag(page, tagName)) {
+        result.removeFromProcessedFile = true
+        result.result = "already_tagged"
+        result.detail = `Product already has tag '${tagName}'`
+        console.log(`[auto-already-tagged] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
+        return
+    }
+
+    if (config.dryRun) {
+        result.removeFromProcessedFile = true
+        result.result = "skipped"
+        result.detail = `Dry run would auto-add tag '${tagName}' (no Amazon results)`
+        console.log(`[auto-skipped] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
+        return
+    }
+
+    try {
+        await addTagToProduct(page, tagName)
+        result.removeFromProcessedFile = true
+        result.result = "tagged"
+        result.detail = `Auto-added tag '${tagName}' (no Amazon results)`
+        console.log(`[auto-tagged] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        console.log(`[auto-tag-error] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${message}`)
     }
 }
 

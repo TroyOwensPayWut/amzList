@@ -71,9 +71,17 @@ const isSellerCentralAuthenticated = async (page: Page) => {
     .catch(() => false)
 }
 
-/** Runs a Seller Central catalog search for a barcode. Search-only stub; does not parse results. */
+/** Runs a Seller Central catalog search for a barcode and reports whether any results rendered. */
 export const searchSellerCentralForBarcode = async (page: Page, _config: AppConfig, barcode: string) => {
   const searchUrl = `https://sellercentral.amazon.com/product-search/keywords/search?q=${encodeURIComponent(barcode)}`
   await page.goto(searchUrl, { waitUntil: "domcontentloaded" })
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => undefined)
+
+  const hasNoResults = await page
+    .getByText(/no results found for your search query/i)
+    .first()
+    .isVisible({ timeout: 3000 })
+    .catch(() => false)
+
+  return { hasResults: !hasNoResults }
 }
