@@ -371,110 +371,56 @@ const getProductCategory = async (page: Page) => {
 
 /** Reads the Shopify product category from a specific page or frame scope. */
 const getProductCategoryFromScope = async (scope: Page | Frame) => {
-  const directCategoryField = await firstVisibleLocator([
-    scope.getByRole("combobox", { name: /product category|category/i }),
-    scope.getByLabel(/product category|category/i),
-    scope.locator("input[aria-label*='Category']"),
-    scope.locator("input[name*='category']"),
-    scope.locator("button[aria-label*='Category']"),
-  ])
+  const anchor = await firstVisibleLocator([scope.locator("#ProductCategoryPickerAnchor")])
 
-  const renderedDirectValue = await readRenderedCategoryValue(directCategoryField)
+  if (anchor) {
+    const anchorValue = await readCategoryFromAnchor(anchor)
 
-  if (renderedDirectValue) {
-    return renderedDirectValue
-  }
-
-  const directValue = await readLocatorValue(directCategoryField)
-
-  if (directValue) {
-    const normalizedDirectValue = normalizeText(directValue)
-
-    if (isLikelyCategoryValue(normalizedDirectValue)) {
-      return normalizedDirectValue
+    if (anchorValue) {
+      return anchorValue
     }
   }
 
-  const categoryLabel = await firstVisibleLocator([
-    scope.getByText(/^Product category$/i),
-    scope.getByText(/^Category$/i),
+  const inputField = await firstVisibleLocator([
+    scope.locator("#ProductCategoryPickerId"),
+    scope.locator("input[name='productTaxonomyNodeId']"),
   ])
 
-  if (!categoryLabel) {
-    return null
+  if (inputField) {
+    const inputValue = normalizeText((await readLocatorValue(inputField)) ?? "")
+
+    if (inputValue && isLikelyCategoryValue(inputValue)) {
+      return inputValue
+    }
   }
 
-  const nearbyCategory = await readCategoryNearLabel(categoryLabel)
-
-  if (nearbyCategory) {
-    return nearbyCategory
-  }
-
-  const labelContainer = await firstVisibleLocator([
-    categoryLabel.locator("xpath=ancestor::*[self::div or self::section or self::li][1]"),
-    categoryLabel.locator("xpath=ancestor::*[self::div or self::section or self::li][2]"),
-  ])
-
-  if (!labelContainer) {
-    return null
-  }
-
-  const sectionText = (await labelContainer.innerText().catch(() => "")) || ""
-
-  const lines = sectionText
-    .split(/\r?\n/)
-    .map((line) => normalizeText(line))
-    .filter((line) => line.length > 0)
-    .filter((line) => !/^product category$/i.test(line))
-    .filter((line) => !/^category$/i.test(line))
-    .filter((line) => isLikelyCategoryValue(line))
-
-  return lines[0] || null
+  return null
 }
 
-/** Prefers Shopify's rendered full category breadcrumb over the raw combobox leaf value. */
-const readRenderedCategoryValue = async (locator: Locator | null) => {
-  if (!locator) {
-    return null
-  }
-
-  const baseValue = normalizeText((await readLocatorValue(locator)) ?? "")
-
-  if (!baseValue) {
-    return null
-  }
-
-  const categoryAnchor = await firstVisibleLocator([
-    locator.locator("xpath=ancestor-or-self::*[@id='ProductCategoryPickerAnchor'][1]"),
-    locator.locator("xpath=ancestor::*[@id='ProductCategoryPickerAnchor'][1]"),
-  ])
-
-  if (!categoryAnchor) {
-    return null
-  }
-
-  const candidateTexts = new Set<string>()
+/** Reads category breadcrumb from descendant text of the picker anchor, ignoring metafield/help noise. */
+const readCategoryFromAnchor = async (anchor: Locator) => {
   const candidateLocators = [
-    categoryAnchor.locator("[aria-hidden='true']"),
-    categoryAnchor.locator("[aria-hidden='true'] p"),
-    categoryAnchor.locator("[aria-hidden='true'] span"),
-    categoryAnchor.locator("p"),
+    anchor.locator("[aria-hidden='true'] p"),
+    anchor.locator("[aria-hidden='true'] span"),
+    anchor.locator("p"),
+    anchor.locator("span"),
   ]
+
+  const candidates = new Set<string>()
 
   for (const candidateLocator of candidateLocators) {
     const texts = await candidateLocator.allInnerTexts().catch(() => [])
 
     for (const text of texts) {
-      const normalizedText = normalizeText(text)
+      const normalized = normalizeText(text)
 
-      if (isLikelyRenderedCategoryValue(normalizedText, baseValue)) {
-        candidateTexts.add(normalizedText)
+      if (isAnchorCategoryCandidate(normalized)) {
+        candidates.add(normalized)
       }
     }
   }
 
-  const renderedValue = Array.from(candidateTexts).sort(compareCategoryCandidates)[0] ?? null
-  return renderedValue && isLikelyCategoryValue(renderedValue) ? renderedValue : null
+  return Array.from(candidates).sort(compareCategoryCandidates)[0] ?? null
 }
 
 /** Reads the nearest plausible category value from the exact Category label. */
@@ -592,6 +538,18 @@ const collectCategoryDiagnostics = async (page: Page) => {
 const collectCategoryScopeDiagnostics = async (scope: Page | Frame) => {
   const details: string[] = []
   const directCandidates = [
+    {
+      name: "ProductCategoryPickerId",
+      locator: scope.locator("#ProductCategoryPickerId"),
+    },
+    {
+      name: "productTaxonomyNodeId input",
+      locator: scope.locator("input[name='productTaxonomyNodeId']"),
+    },
+    {
+      name: "ProductCategoryPickerAnchor",
+      locator: scope.locator("#ProductCategoryPickerAnchor"),
+    },
     {
       name: "combobox role",
       locator: scope.getByRole("combobox", { name: /product category|category/i }),
@@ -772,12 +730,13 @@ const waitForProductDetailOutcome = async (page: Page) => {
   let previousMarkerCount = -1
 
   while (Date.now() - startedAt < timeoutMs) {
-    const [markerCount, loadingVisible] = await Promise.all([
+    const [markerCount, loadingVisible, categoryPickerVisible] = await Promise.all([
       countVisibleProductDetailMarkers(page),
       isAnyLocatorVisible(getLoadingLocators(page)),
+      isCategoryPickerVisible(page),
     ])
 
-    if (!loadingVisible && markerCount > 0) {
+    if (!loadingVisible && markerCount > 0 && categoryPickerVisible) {
       if (markerCount === previousMarkerCount) {
         stableChecks += 1
       } else {
@@ -794,6 +753,23 @@ const waitForProductDetailOutcome = async (page: Page) => {
   }
 
   throw new Error("Timed out waiting for Shopify product details to finish loading")
+}
+
+/** Checks whether Shopify's explicit product category picker is rendered yet. */
+const isCategoryPickerVisible = async (page: Page) => {
+  for (const scope of getCategoryScopes(page)) {
+    const visible = await isAnyLocatorVisible([
+      scope.locator("#ProductCategoryPickerId"),
+      scope.locator("input[name='productTaxonomyNodeId']"),
+      scope.locator("#ProductCategoryPickerAnchor"),
+    ])
+
+    if (visible) {
+      return true
+    }
+  }
+
+  return false
 }
 
 /** Counts visible product-detail markers across the page and any child frames. */
@@ -1067,23 +1043,61 @@ const isLikelyCategoryValue = (value: string) => {
     return false
   }
 
+  if (/^\d+\s+metafields?$/i.test(normalizedValue)) {
+    return false
+  }
+
+  if (/^\d+\s+suggestions?$/i.test(normalizedValue)) {
+    return false
+  }
+
   const lowercaseValue = normalizedValue.toLowerCase()
+
+  if (lowercaseValue.includes("metafield") || lowercaseValue.includes("suggestions")) {
+    return false
+  }
+
   const matchedPageLabels = CATEGORY_PAGE_LABELS.filter((label) => lowercaseValue.includes(label)).length
 
   return matchedPageLabels < 2
 }
 
-/** Checks whether a rendered category candidate looks like Shopify's full breadcrumb text. */
-const isLikelyRenderedCategoryValue = (value: string, baseValue: string) => {
-  if (!value || value === baseValue || !value.includes(baseValue) || value.length > 160) {
-    return false
-  }
-
-  if (value.toLowerCase().includes("determines tax rates")) {
+/** Filters anchor descendant text to keep only plausible category breadcrumbs. */
+const isAnchorCategoryCandidate = (value: string) => {
+  if (!value || value.length > 160) {
     return false
   }
 
   const lowercaseValue = value.toLowerCase()
+
+  if (/^\d+\s+metafields?$/i.test(value)) {
+    return false
+  }
+
+  if (/^\d+\s+suggestions?$/i.test(value)) {
+    return false
+  }
+
+  if (/^category$/i.test(value)) {
+    return false
+  }
+
+  if (/^category metafields?$/i.test(value)) {
+    return false
+  }
+
+  if (/^back to /i.test(value)) {
+    return false
+  }
+
+  if (lowercaseValue.includes("metafield") || lowercaseValue.includes("suggestion")) {
+    return false
+  }
+
+  if (lowercaseValue.includes("determines tax rates")) {
+    return false
+  }
+
   const matchedPageLabels = CATEGORY_PAGE_LABELS.filter((labelText) => lowercaseValue.includes(labelText)).length
   return matchedPageLabels < 2
 }
