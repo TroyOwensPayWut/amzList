@@ -733,7 +733,7 @@ const productAlreadyHasTag = async (page: Page, tagName: string) => {
 
 /** Adds a tag to the current Shopify product page and saves the edit. */
 const addTagToProduct = async (page: Page, tagName: string) => {
-  const tagsInput = await findEditableTagsInput(page)
+  const tagsInput = await openTagsEditor(page)
 
   if (!tagsInput) {
     throw new Error("Could not find the Shopify tags input on the product page")
@@ -949,11 +949,13 @@ const firstEnabledVisibleLocator = async (locators: Locator[]) => {
 /** Finds the editable Shopify tags textbox instead of a non-editable combobox wrapper. */
 const findEditableTagsInput = async (page: Page) => {
   const directInput = await firstVisibleLocator([
+    page.getByRole("searchbox", { name: /tags/i }),
     page.getByRole("textbox", { name: /tags/i }),
-    page.locator("input[aria-label*='Tags']"),
-    page.locator("input[placeholder*='Tags']"),
-    page.locator("input[name*='tag']"),
-    page.locator("[contenteditable='true'][aria-label*='Tags']"),
+    page.locator("input[aria-label*='tags' i]"),
+    page.locator("input[placeholder*='tags' i]"),
+    page.locator("input[placeholder*='search or add tags' i]"),
+    page.locator("input[name*='tag' i]"),
+    page.locator("[contenteditable='true'][aria-label*='tags' i]"),
   ])
 
   if (directInput) {
@@ -974,6 +976,41 @@ const findEditableTagsInput = async (page: Page) => {
     tagsField.locator("textarea"),
     tagsField.locator("[contenteditable='true']"),
   ])
+}
+
+/** Opens the Shopify tags editor popover if needed and returns the editable search input. */
+const openTagsEditor = async (page: Page) => {
+  const existing = await findEditableTagsInput(page)
+
+  if (existing) {
+    return existing
+  }
+
+  const editButton = await firstEnabledVisibleLocator([
+    page.getByRole("button", { name: /edit tags/i }),
+    page.getByRole("button", { name: /^tags$/i }),
+  ])
+
+  if (!editButton) {
+    return null
+  }
+
+  await editButton.click()
+
+  const startedAt = Date.now()
+  const timeoutMs = 5000
+
+  while (Date.now() - startedAt < timeoutMs) {
+    const input = await findEditableTagsInput(page)
+
+    if (input) {
+      return input
+    }
+
+    await wait(150)
+  }
+
+  return null
 }
 
 /** Clears any pending text from the Shopify tags input before typing a new tag. */
