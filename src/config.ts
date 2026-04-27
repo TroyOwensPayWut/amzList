@@ -1,10 +1,15 @@
 import path from "node:path"
 import process from "node:process"
-import dotenv from "dotenv"
 
 import type { AppConfig, CliOptions } from "./types.js"
 
-dotenv.config()
+const SHOPIFY_STORE_DOMAIN = "paywut.myshopify.com"
+const SHOPIFY_NOT_LISTED_TAG_NAME = "amz not listed"
+const SHOPIFY_DO_NOT_LIST_TAG_NAME = "amz do not list"
+const SHOPIFY_LOGIN_TIMEOUT_MS = 180000
+const AMAZON_LOGIN_TIMEOUT_MS = 180000
+const AMAZON_SELLER_CENTRAL_URL = "https://sellercentral.amazon.com"
+const SHOPIFY_BROWSER_CHANNEL: "chrome" | "msedge" | undefined = undefined
 
 /** Parses CLI flags into normalized script options. */
 export const parseCliOptions = () => {
@@ -52,14 +57,8 @@ export const parseCliOptions = () => {
   return options as CliOptions
 }
 
-/** Builds the full application config from env vars and CLI flags. */
+/** Builds the full application config from constants and CLI flags. */
 export const buildConfig = (cliOptions: CliOptions) => {
-  const shopDomain = getRequiredEnv("SHOPIFY_STORE_DOMAIN")
-  const notListedTagName = process.env.SHOPIFY_NOT_LISTED_TAG_NAME?.trim() || process.env.SHOPIFY_TAG_NAME?.trim() || "amz not listed"
-  const doNotListTagName = process.env.SHOPIFY_DO_NOT_LIST_TAG_NAME?.trim() || "amz do not list"
-  const loginTimeoutMs = Number(process.env.SHOPIFY_LOGIN_TIMEOUT_MS || "180000")
-  const amazonLoginTimeoutMs = Number(process.env.AMAZON_LOGIN_TIMEOUT_MS || "180000")
-  const amazonSellerCentralUrl = process.env.AMAZON_SELLER_CENTRAL_URL?.trim() || "https://sellercentral.amazon.com"
   const outputRootDir = path.resolve(process.cwd(), "output")
   const logsDir = path.join(outputRootDir, "logs")
   const processedProductsDir = path.join(outputRootDir, "processedProducts")
@@ -67,31 +66,16 @@ export const buildConfig = (cliOptions: CliOptions) => {
   const archivedInputsDir = path.join(inputsDir, "archive")
   const screenshotDir = path.join(logsDir, "screenshots")
   const profileDir = path.resolve(process.cwd(), ".auth", "profile")
-  const productsUrl = `https://${shopDomain}/admin/products`
-  const browserChannel = getOptionalBrowserChannel()
-
-  if (!Number.isFinite(loginTimeoutMs) || loginTimeoutMs < 30000) {
-    throw new Error("SHOPIFY_LOGIN_TIMEOUT_MS must be a number greater than or equal to 30000")
-  }
-
-  if (!Number.isFinite(amazonLoginTimeoutMs) || amazonLoginTimeoutMs < 30000) {
-    throw new Error("AMAZON_LOGIN_TIMEOUT_MS must be a number greater than or equal to 30000")
-  }
-
-  try {
-    new URL(amazonSellerCentralUrl)
-  } catch {
-    throw new Error("AMAZON_SELLER_CENTRAL_URL must be a valid URL")
-  }
+  const productsUrl = `https://${SHOPIFY_STORE_DOMAIN}/admin/products`
 
   return {
     ...cliOptions,
-    shopDomain,
-    notListedTagName,
-    doNotListTagName,
-    loginTimeoutMs,
-    amazonLoginTimeoutMs,
-    amazonSellerCentralUrl,
+    shopDomain: SHOPIFY_STORE_DOMAIN,
+    notListedTagName: SHOPIFY_NOT_LISTED_TAG_NAME,
+    doNotListTagName: SHOPIFY_DO_NOT_LIST_TAG_NAME,
+    loginTimeoutMs: SHOPIFY_LOGIN_TIMEOUT_MS,
+    amazonLoginTimeoutMs: AMAZON_LOGIN_TIMEOUT_MS,
+    amazonSellerCentralUrl: AMAZON_SELLER_CENTRAL_URL,
     outputRootDir,
     logsDir,
     processedProductsDir,
@@ -100,32 +84,6 @@ export const buildConfig = (cliOptions: CliOptions) => {
     screenshotDir,
     profileDir,
     productsUrl,
-    browserChannel,
+    browserChannel: SHOPIFY_BROWSER_CHANNEL,
   } satisfies AppConfig
-}
-
-/** Reads and validates the optional browser channel env var. */
-const getOptionalBrowserChannel = () => {
-  const channel = process.env.SHOPIFY_BROWSER_CHANNEL?.trim()
-
-  if (!channel) {
-    return undefined
-  }
-
-  if (channel === "chrome" || channel === "msedge") {
-    return channel
-  }
-
-  throw new Error("SHOPIFY_BROWSER_CHANNEL must be 'chrome' or 'msedge' when it is set")
-}
-
-/** Reads an env var and fails fast when it is not configured. */
-const getRequiredEnv = (name: string) => {
-  const value = process.env[name]?.trim()
-
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`)
-  }
-
-  return value
 }

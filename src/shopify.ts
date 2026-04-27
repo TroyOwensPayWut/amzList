@@ -195,7 +195,7 @@ const promptCustomTag = async (row: InputRow) => {
         while (true) {
             const answer = (
                 await rl.question(
-                    `${prefix}\n  1) Skip (keep in CSV, no tag)\n  2) amz not listed\n  3) ${amzfTag}\n  4) Type your own tag\nSelect 1-4: `,
+                    `${prefix}\n  1) Skip (keep in CSV, no tag)\n  2) amz not listed\n  3) amz do not list\n  4) ${amzfTag}\n  5) Type your own tag\nSelect 1-5: `,
                 )
             ).trim()
 
@@ -204,14 +204,18 @@ const promptCustomTag = async (row: InputRow) => {
             }
 
             if (answer === "2") {
-                return "amz not listed"
+                return "AMZ not listed"
             }
 
             if (answer === "3") {
-                return amzfTag
+                return "AMZ do not list";
             }
 
             if (answer === "4") {
+                return amzfTag
+            }
+
+            if (answer === "5") {
                 const custom = (await rl.question("Enter tag: ")).trim()
 
                 if (custom.length === 0) {
