@@ -235,7 +235,7 @@ const promptCustomTag = async (row: InputRow) => {
         while (true) {
             const answer = (
                 await rl.question(
-                    `${prefix}\n  1) Skip (keep in CSV, no tag)\n  2) amz not listed\n  3) amz do not list\n  4) ${amzfTag}\n  5) Type your own tag\nSelect 1-5: `,
+                    `${prefix}\n  1) Skip (keep in CSV, no tag)\n  2) amz not listed\n  3) amz do not list\n  4) ${amzfTag}\n  5) AMZ wrong pack size\n  6) Type your own tag\nSelect 1-6: `,
                 )
             ).trim()
 
@@ -256,6 +256,10 @@ const promptCustomTag = async (row: InputRow) => {
             }
 
             if (answer === "5") {
+                return "AMZ wrong pack size"
+            }
+
+            if (answer === "6") {
                 const custom = (await rl.question("Enter tag: ")).trim()
 
                 if (custom.length === 0) {
@@ -266,7 +270,7 @@ const promptCustomTag = async (row: InputRow) => {
                 return custom
             }
 
-            console.log("Invalid selection; enter 1, 2, 3, or 4.")
+            console.log("Invalid selection; enter 1, 2, 3, 4, 5, or 6.")
         }
     } finally {
         rl.close()
