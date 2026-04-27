@@ -58,6 +58,8 @@ export const buildConfig = (cliOptions: CliOptions) => {
   const notListedTagName = process.env.SHOPIFY_NOT_LISTED_TAG_NAME?.trim() || process.env.SHOPIFY_TAG_NAME?.trim() || "amz not listed"
   const doNotListTagName = process.env.SHOPIFY_DO_NOT_LIST_TAG_NAME?.trim() || "amz do not list"
   const loginTimeoutMs = Number(process.env.SHOPIFY_LOGIN_TIMEOUT_MS || "180000")
+  const amazonLoginTimeoutMs = Number(process.env.AMAZON_LOGIN_TIMEOUT_MS || "180000")
+  const amazonSellerCentralUrl = process.env.AMAZON_SELLER_CENTRAL_URL?.trim() || "https://sellercentral.amazon.com"
   const outputRootDir = path.resolve(process.cwd(), "output")
   const logsDir = path.join(outputRootDir, "logs")
   const processedProductsDir = path.join(outputRootDir, "processedProducts")
@@ -65,11 +67,22 @@ export const buildConfig = (cliOptions: CliOptions) => {
   const archivedInputsDir = path.join(inputsDir, "archive")
   const screenshotDir = path.join(logsDir, "screenshots")
   const profileDir = path.resolve(process.cwd(), ".auth", "profile")
+  const amazonProfileDir = path.resolve(process.cwd(), ".auth", "amazon-profile")
   const productsUrl = `https://${shopDomain}/admin/products`
   const browserChannel = getOptionalBrowserChannel()
 
   if (!Number.isFinite(loginTimeoutMs) || loginTimeoutMs < 30000) {
     throw new Error("SHOPIFY_LOGIN_TIMEOUT_MS must be a number greater than or equal to 30000")
+  }
+
+  if (!Number.isFinite(amazonLoginTimeoutMs) || amazonLoginTimeoutMs < 30000) {
+    throw new Error("AMAZON_LOGIN_TIMEOUT_MS must be a number greater than or equal to 30000")
+  }
+
+  try {
+    new URL(amazonSellerCentralUrl)
+  } catch {
+    throw new Error("AMAZON_SELLER_CENTRAL_URL must be a valid URL")
   }
 
   return {
@@ -78,6 +91,8 @@ export const buildConfig = (cliOptions: CliOptions) => {
     notListedTagName,
     doNotListTagName,
     loginTimeoutMs,
+    amazonLoginTimeoutMs,
+    amazonSellerCentralUrl,
     outputRootDir,
     logsDir,
     processedProductsDir,
@@ -85,6 +100,7 @@ export const buildConfig = (cliOptions: CliOptions) => {
     archivedInputsDir,
     screenshotDir,
     profileDir,
+    amazonProfileDir,
     productsUrl,
     browserChannel,
   } satisfies AppConfig
