@@ -56,19 +56,20 @@ Seed the Shopify and Amazon Seller Central sessions first:
 pnpm auth
 ```
 
-That opens two browser windows in sequence: first Shopify with the saved profile in `.auth/profile`, then Amazon Seller Central with the saved profile in `.auth/amazon-profile`. Complete the login and any 2FA in each window, wait until the authenticated dashboard loads, and the sessions will be reused on later runs.
+That opens a single browser window with two tabs that share the saved profile in `.auth/profile`: tab 1 is Shopify and tab 2 is Amazon Seller Central. Complete the login and any 2FA in each tab, wait until the authenticated dashboard loads, and the sessions will be reused on later runs.
+
+> If you ran an older version that used `.auth/amazon-profile`, that directory is obsolete. Delete it and re-run `pnpm auth` once to populate the unified profile.
 
 ## Login flow
 
 1. Run `pnpm auth`
-2. A browser window opens to Shopify using the local profile in `.auth/profile`
-3. Log in manually and complete any CAPTCHA, email code, or 2FA challenge yourself
-4. Wait until you land on the Shopify products page; the script then closes that window
-5. A second browser window opens to Amazon Seller Central using the local profile in `.auth/amazon-profile`
-6. Log in manually and complete any 2FA / OTP challenge; if you have multiple accounts, finish the account picker until you reach the Seller Central home page
-7. Close the browser window after the script finishes
+2. A browser window opens with the Shopify tab active, using the local profile in `.auth/profile`
+3. Log in manually on the Shopify tab and complete any CAPTCHA, email code, or 2FA challenge yourself
+4. Wait until you land on the Shopify products page; the script then opens a second tab to Amazon Seller Central
+5. Log in manually on the Seller Central tab and complete any 2FA / OTP challenge; if you have multiple accounts, finish the account picker until you reach the Seller Central home page
+6. The script closes the window after both sessions are authenticated
 
-After that, the saved profiles are reused for `pnpm dry-run` and `pnpm start`, so the script should not need to log in again unless Shopify or Amazon expires the session.
+After that, the saved profile is reused for `pnpm dry-run` and `pnpm start`, so the script should not need to log in again unless Shopify or Amazon expires the session.
 
 Put one or more `.csv` files into `inputs/`.
 
@@ -98,7 +99,7 @@ After the run finishes, the script writes `output/processedProducts/ProcessedPro
 Useful flags:
 
 - `--headless` - run without opening the browser window
-- `--auth-only` - only open Shopify and save the authenticated session
+- `--auth-only` - only open the Shopify and Amazon Seller Central tabs and save the authenticated session
 - `--slow-mo 500` - slow down each browser action to make the flow easier to watch
 
 ## Notes
@@ -111,6 +112,6 @@ Useful flags:
 - Rows without a barcode are omitted from the processed file.
 - Rows are removed from the processed file whenever they qualify for one of the tagging rules, even if Shopify already had the matching tag.
 - Shopify may still ask for 2FA or an email code. The script waits up to `SHOPIFY_LOGIN_TIMEOUT_MS` for you to complete that step in the browser.
-- The authenticated browser profiles are stored in `.auth/profile` (Shopify) and `.auth/amazon-profile` (Amazon Seller Central), so later runs can usually skip the login prompts entirely.
+- The authenticated browser profile is stored in `.auth/profile` and is shared by both Shopify and Amazon Seller Central, so later runs can usually skip the login prompts entirely.
 - Avoid `--headless` until you have already completed the one-time manual login.
 - The product search and tag selectors are written to be resilient, but Shopify UI changes can still require small selector tweaks in `src/shopify.ts`.

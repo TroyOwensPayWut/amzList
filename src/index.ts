@@ -2,8 +2,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { detectDelimiter, formatDelimitedLine, getRowsToProcess, parseDelimitedLine, readInputRows } from "./csv.js"
 import { buildConfig, parseCliOptions } from "./config.js"
-import { initializeShopifySession, processRowFilesInShopify } from "./shopify.js"
-import { initializeAmazonSession } from "./amazon.js"
+import { processRowFilesInShopify, runAuthOnly } from "./shopify.js"
 import type { InputRow, ProcessResult } from "./types.js"
 
 /** Runs the CLI workflow that reads rows, tags products, and writes a report. */
@@ -12,10 +11,8 @@ const main = async () => {
   const config = buildConfig(cliOptions)
 
   if (config.authOnly) {
-    await initializeShopifySession(config)
-    console.log("Shopify session is ready and saved in the local browser profile.")
-    await initializeAmazonSession(config)
-    console.log("Amazon Seller Central session is ready and saved in the local browser profile.")
+    await runAuthOnly(config)
+    console.log("Shopify and Amazon Seller Central sessions are saved in the local browser profile.")
     return
   }
 

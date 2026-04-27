@@ -67,7 +67,6 @@ export const buildConfig = (cliOptions: CliOptions) => {
   const archivedInputsDir = path.join(inputsDir, "archive")
   const screenshotDir = path.join(logsDir, "screenshots")
   const profileDir = path.resolve(process.cwd(), ".auth", "profile")
-  const amazonProfileDir = path.resolve(process.cwd(), ".auth", "amazon-profile")
   const productsUrl = `https://${shopDomain}/admin/products`
   const browserChannel = getOptionalBrowserChannel()
 
@@ -100,7 +99,6 @@ export const buildConfig = (cliOptions: CliOptions) => {
     archivedInputsDir,
     screenshotDir,
     profileDir,
-    amazonProfileDir,
     productsUrl,
     browserChannel,
   } satisfies AppConfig

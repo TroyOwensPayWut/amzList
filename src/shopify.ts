@@ -3,6 +3,7 @@ import path from "node:path"
 
 import { chromium, type BrowserContext, type Frame, type Locator, type Page } from "playwright"
 
+import { ensureSellerCentralLoggedIn, openAuthenticatedAmazonPage, searchSellerCentralForBarcode } from "./amazon.js"
 import type { AppConfig, InputRow, ProcessResult, SearchMatch } from "./types.js"
 
 const PRODUCT_LINK_PATTERN = /\/products\/\d+/
@@ -18,7 +19,8 @@ export const processRowsInShopify = async (config: AppConfig, rows: InputRow[]) 
   const context = await createAuthenticatedContext(config)
 
   try {
-    return processRowsInContext(context, config, rows)
+    const amazonPage = await openAuthenticatedAmazonPage(context, config)
+    return await processRowsInContext(context, amazonPage, config, rows)
   } finally {
     await context.close()
   }
@@ -32,12 +34,14 @@ export const processRowFilesInShopify = async (config: AppConfig, rowGroups: Inp
   const context = await createAuthenticatedContext(config)
 
   try {
+    const amazonPage = await openAuthenticatedAmazonPage(context, config)
+
     const outcomes: FileProcessingOutcome[] = []
 
     for (const rows of rowGroups) {
       try {
         outcomes.push({
-          results: await processRowsInContext(context, config, rows),
+          results: await processRowsInContext(context, amazonPage, config, rows),
         })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
@@ -54,8 +58,8 @@ export const processRowFilesInShopify = async (config: AppConfig, rowGroups: Inp
   }
 }
 
-/** Opens Shopify and lets the user complete a one-time manual login. */
-export const initializeShopifySession = async (config: AppConfig) => {
+/** Opens Shopify and Amazon Seller Central as two tabs in one window for a one-time manual login. */
+export const runAuthOnly = async (config: AppConfig) => {
   await fs.mkdir(config.profileDir, { recursive: true })
 
   const interactiveConfig = {
@@ -66,8 +70,11 @@ export const initializeShopifySession = async (config: AppConfig) => {
   const context = await createContext(interactiveConfig)
 
   try {
-    const page = context.pages()[0] ?? (await context.newPage())
-    await ensureLoggedIn(page, interactiveConfig)
+    const shopifyPage = context.pages()[0] ?? (await context.newPage())
+    await ensureLoggedIn(shopifyPage, interactiveConfig)
+
+    const amazonPage = await context.newPage()
+    await ensureSellerCentralLoggedIn(amazonPage, interactiveConfig)
   } finally {
     await context.close()
   }
@@ -106,7 +113,12 @@ const createAuthenticatedContext = async (config: AppConfig) => {
 }
 
 /** Processes rows using an existing authenticated browser context. */
-const processRowsInContext = async (context: BrowserContext, config: AppConfig, rows: InputRow[]) => {
+const processRowsInContext = async (
+  context: BrowserContext,
+  amazonPage: Page,
+  config: AppConfig,
+  rows: InputRow[],
+) => {
   const page = context.pages()[0] ?? (await context.newPage())
   const results: ProcessResult[] = []
 
@@ -114,6 +126,17 @@ const processRowsInContext = async (context: BrowserContext, config: AppConfig, 
     const result = await processSingleRow(page, config, row)
     results.push(result)
     console.log(`[${result.result}] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
+
+    if (!result.removeFromProcessedFile && row.barcode.length > 0) {
+      const searchBarcode = result.exportBarcode || row.barcode
+      try {
+        await searchSellerCentralForBarcode(amazonPage, config, searchBarcode)
+        console.log(`[amazon-search] ${row.sourceFileName}:${row.lineNumber} ${searchBarcode} - searched`)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        console.log(`[amazon-search-error] ${row.sourceFileName}:${row.lineNumber} ${searchBarcode} - ${message}`)
+      }
+    }
   }
 
   return results

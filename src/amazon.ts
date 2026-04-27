@@ -1,41 +1,34 @@
-import fs from "node:fs/promises"
-
-import { chromium, type Page } from "playwright"
+import type { BrowserContext, Page } from "playwright"
 
 import type { AppConfig } from "./types.js"
 
-/** Opens Amazon Seller Central and lets the user complete a one-time manual login. */
-export const initializeAmazonSession = async (config: AppConfig) => {
-  await fs.mkdir(config.amazonProfileDir, { recursive: true })
-
-  const context = await chromium.launchPersistentContext(config.amazonProfileDir, {
-    channel: config.browserChannel,
-    headless: false,
-    slowMo: config.slowMoMs,
-    viewport: { width: 1440, height: 960 },
-    args: ["--disable-blink-features=AutomationControlled"],
-  })
-
-  await context.addInitScript("window.__name = function(fn) { return fn; };")
+/** Opens a new Seller Central tab on an existing context and ensures it is authenticated. */
+export const openAuthenticatedAmazonPage = async (context: BrowserContext, config: AppConfig) => {
+  const page = await context.newPage()
 
   try {
-    const page = context.pages()[0] ?? (await context.newPage())
     await ensureSellerCentralLoggedIn(page, config)
-  } finally {
-    await context.close()
+    return page
+  } catch (error) {
+    await page.close().catch(() => undefined)
+    throw error
   }
 }
 
 /** Navigates to Seller Central and waits for an authenticated dashboard. */
-const ensureSellerCentralLoggedIn = async (page: Page, config: AppConfig) => {
+export const ensureSellerCentralLoggedIn = async (page: Page, config: AppConfig) => {
   await page.goto(config.amazonSellerCentralUrl, { waitUntil: "domcontentloaded" })
 
   if (await isSellerCentralAuthenticated(page)) {
     return
   }
 
+  if (config.headless) {
+    throw new Error("Amazon Seller Central is not authenticated. Re-run with --auth-only (without --headless) to log in.")
+  }
+
   console.log(
-    "Complete the Amazon Seller Central login in the opened browser window. The local browser profile will remember the session for future runs.",
+    "Complete the Amazon Seller Central login in the opened browser tab. The local browser profile will remember the session for future runs.",
   )
   await waitForAuthenticatedSellerCentral(page, config)
 }
@@ -76,4 +69,11 @@ const isSellerCentralAuthenticated = async (page: Page) => {
     .first()
     .isVisible()
     .catch(() => false)
+}
+
+/** Runs a Seller Central catalog search for a barcode. Search-only stub; does not parse results. */
+export const searchSellerCentralForBarcode = async (page: Page, _config: AppConfig, barcode: string) => {
+  const searchUrl = `https://sellercentral.amazon.com/product-search/keywords/search?q=${encodeURIComponent(barcode)}`
+  await page.goto(searchUrl, { waitUntil: "domcontentloaded" })
+  await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => undefined)
 }

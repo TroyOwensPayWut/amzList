@@ -28,7 +28,6 @@ export type AppConfig = {
   profileDir: string
   productsUrl: string
   amazonSellerCentralUrl: string
-  amazonProfileDir: string
   amazonLoginTimeoutMs: number
   browserChannel?: "chrome" | "msedge"
 } & CliOptions
