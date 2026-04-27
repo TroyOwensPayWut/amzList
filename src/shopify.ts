@@ -1,5 +1,7 @@
 import fs from "node:fs/promises"
 import path from "node:path"
+import readline from "node:readline/promises"
+import { stdin as processStdin, stdout as processStdout } from "node:process"
 
 import { chromium, type BrowserContext, type Frame, type Locator, type Page } from "playwright"
 
@@ -136,10 +138,64 @@ const processRowsInContext = async (
         const message = error instanceof Error ? error.message : String(error)
         console.log(`[amazon-search-error] ${row.sourceFileName}:${row.lineNumber} ${searchBarcode} - ${message}`)
       }
+
+      if (result.productPageOpened) {
+        await applyOperatorTagDecision(page, config, row, result)
+      }
     }
   }
 
   return results
+}
+
+/** Prompts the operator after an Amazon search and optionally tags the open Shopify product. */
+const applyOperatorTagDecision = async (page: Page, config: AppConfig, row: InputRow, result: ProcessResult) => {
+  const customTag = await promptCustomTag(row)
+
+  if (!customTag) {
+    return
+  }
+
+  if (await productAlreadyHasTag(page, customTag)) {
+    result.removeFromProcessedFile = true
+    result.result = "already_tagged"
+    result.detail = `Product already has operator tag '${customTag}'`
+    console.log(`[already_tagged] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
+    return
+  }
+
+  if (config.dryRun) {
+    result.removeFromProcessedFile = true
+    result.result = "skipped"
+    result.detail = `Dry run would add operator tag '${customTag}'`
+    console.log(`[skipped] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
+    return
+  }
+
+  try {
+    await addTagToProduct(page, customTag)
+    result.removeFromProcessedFile = true
+    result.result = "tagged"
+    result.detail = `Added operator tag '${customTag}'`
+    console.log(`[tagged] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    console.log(`[tag-error] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${message}`)
+  }
+}
+
+/** Reads operator input for a row and trims it; empty string means keep in output CSV. */
+const promptCustomTag = async (row: InputRow) => {
+  const rl = readline.createInterface({ input: processStdin, output: processStdout })
+
+  try {
+    const answer = await rl.question(
+      `[input-tag] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - press Enter to keep in CSV, or type a Shopify tag to apply: `,
+    )
+    return answer.trim()
+  } finally {
+    rl.close()
+  }
 }
 
 type FileProcessingOutcome = {
@@ -198,7 +254,7 @@ const processSingleRow = async (page: Page, config: AppConfig, row: InputRow) =>
 
     if (!category) {
       await logCategoryLookupFailure(page, row.barcode)
-      return buildResult(row, "skipped", "Product category was not found; no tag applied", false, resolvedBarcode)
+      return buildResult(row, "skipped", "Product category was not found; no tag applied", false, resolvedBarcode, true)
     }
 
     if (!shouldBlockCategory(category)) {
@@ -208,6 +264,7 @@ const processSingleRow = async (page: Page, config: AppConfig, row: InputRow) =>
         `Product category '${category}' does not match clothing/shoes/pants rules`,
         false,
         resolvedBarcode,
+        true,
       )
     }
 
@@ -236,15 +293,15 @@ const tagProductForReason = async (
   resolvedBarcode: string,
 ) => {
   if (await productAlreadyHasTag(page, tagName)) {
-    return buildResult(row, "already_tagged", `Product already has tag '${tagName}' (${reason})`, true, resolvedBarcode)
+    return buildResult(row, "already_tagged", `Product already has tag '${tagName}' (${reason})`, true, resolvedBarcode, true)
   }
 
   if (config.dryRun) {
-    return buildResult(row, "skipped", `Dry run would add tag '${tagName}' (${reason})`, true, resolvedBarcode)
+    return buildResult(row, "skipped", `Dry run would add tag '${tagName}' (${reason})`, true, resolvedBarcode, true)
   }
 
   await addTagToProduct(page, tagName)
-  return buildResult(row, "tagged", `Added tag '${tagName}' (${reason})`, true, resolvedBarcode)
+  return buildResult(row, "tagged", `Added tag '${tagName}' (${reason})`, true, resolvedBarcode, true)
 }
 
 /** Searches for a barcode, retrying with up to 3 prepended zeros until a match is found. */
@@ -1173,6 +1230,7 @@ const buildResult = (
   detail: string,
   removeFromProcessedFile = false,
   exportBarcode = row.barcode,
+  productPageOpened = false,
 ) => {
   return {
     sourceFileName: row.sourceFileName,
@@ -1183,6 +1241,7 @@ const buildResult = (
     result,
     detail,
     removeFromProcessedFile,
+    productPageOpened,
   } satisfies ProcessResult
 }
 

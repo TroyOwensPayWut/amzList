@@ -49,6 +49,7 @@ export type ProcessResult = {
   result: ResultStatus
   detail: string
   removeFromProcessedFile: boolean
+  productPageOpened: boolean
 }
 
 export type SearchMatch = {
