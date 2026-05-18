@@ -7,6 +7,7 @@ import { chromium, type BrowserContext, type Frame, type Locator, type Page } fr
 
 import {
     clickSellThisProductWithNewCondition,
+    detectSellingApplicationPage,
     ensureSellerCentralLoggedIn,
     openAuthenticatedAmazonPage,
     searchSellerCentralForBarcode,
@@ -159,12 +160,23 @@ const processRowsInContext = async (
                 if (!amazonHasResults) {
                     await autoApplyNotListedTag(page, config, row, result)
                 } else {
+                    let approvalRequired = false
+                    let approvalPopup: Page | null = null
                     if (amazonIsSingleResult) {
                         try {
-                            await clickSellThisProductWithNewCondition(amazonPage)
+                            approvalPopup = await clickSellThisProductWithNewCondition(amazonPage)
+                            const popupNote = approvalPopup ? " (popup opened)" : ""
                             console.log(
-                                `[amazon-sell-click] ${row.sourceFileName}:${row.lineNumber} ${searchBarcode} - clicked Sell this product`,
+                                `[amazon-sell-click] ${row.sourceFileName}:${row.lineNumber} ${searchBarcode} - clicked Sell this product${popupNote}`,
                             )
+                            if (approvalPopup) {
+                                approvalRequired = await detectSellingApplicationPage(approvalPopup)
+                                if (approvalRequired) {
+                                    console.log(
+                                        `[amazon-approval-required] ${row.sourceFileName}:${row.lineNumber} ${searchBarcode} - applying AMZF tag`,
+                                    )
+                                }
+                            }
                         } catch (error) {
                             const message = error instanceof Error ? error.message : String(error)
                             console.log(
@@ -172,7 +184,14 @@ const processRowsInContext = async (
                             )
                         }
                     }
-                    await applyOperatorTagDecision(page, config, row, result)
+                    if (approvalRequired) {
+                        await autoApplyApprovalRequiredTag(page, config, row, result)
+                    } else {
+                        await applyOperatorTagDecision(page, config, row, result)
+                    }
+                    if (approvalPopup) {
+                        await approvalPopup.close().catch(() => undefined)
+                    }
                 }
             }
         }
@@ -246,6 +265,38 @@ const autoApplyNotListedTag = async (page: Page, config: AppConfig, row: InputRo
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         console.log(`[auto-tag-error] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${message}`)
+    }
+}
+
+/** Auto-tags the open Shopify product when Amazon shows the Selling Application approval-required page. */
+const autoApplyApprovalRequiredTag = async (page: Page, config: AppConfig, row: InputRow, result: ProcessResult) => {
+    const tagName = `AMZF: ${formatTodayMonthDayYear()}`
+
+    if (await productAlreadyHasTag(page, tagName)) {
+        result.removeFromProcessedFile = true
+        result.result = "already_tagged"
+        result.detail = `Product already has tag '${tagName}'`
+        console.log(`[approval-already-tagged] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
+        return
+    }
+
+    if (config.dryRun) {
+        result.removeFromProcessedFile = true
+        result.result = "skipped"
+        result.detail = `Dry run would auto-add tag '${tagName}' (Amazon requires approval)`
+        console.log(`[approval-skipped] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
+        return
+    }
+
+    try {
+        await addTagToProduct(page, tagName)
+        result.removeFromProcessedFile = true
+        result.result = "tagged"
+        result.detail = `Auto-added tag '${tagName}' (Amazon requires approval)`
+        console.log(`[approval-tagged] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        console.log(`[approval-tag-error] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${message}`)
     }
 }
 

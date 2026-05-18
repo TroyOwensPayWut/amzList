@@ -95,12 +95,34 @@ export const searchSellerCentralForBarcode = async (page: Page, _config: AppConf
   return { hasResults: true, isSingleResult: sellButtonCount === 1 }
 }
 
-/** Selects "New" in the condition dropdown and clicks "Sell this product". Single-result pages only. */
-export const clickSellThisProductWithNewCondition = async (page: Page) => {
+/** Selects "New", clicks "Sell this product", and returns the popup Amazon opens (or null if none). */
+export const clickSellThisProductWithNewCondition = async (page: Page): Promise<Page | null> => {
   await selectNewCondition(page)
 
   const sellButton = page.getByRole("button", { name: /^sell this product$/i }).first()
+
+  const newPagePromise = page.context().waitForEvent("page", { timeout: 5000 }).catch(() => null)
   await sellButton.click({ timeout: 5000 })
+  const newPage = await newPagePromise
+
+  if (newPage) {
+    await newPage.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => undefined)
+  }
+
+  return newPage
+}
+
+/** Returns true when the "Request approval" button appears within the timeout (Selling Application page). */
+export const detectSellingApplicationPage = async (page: Page, timeoutMs = 8000) => {
+  const button = page
+    .locator('input[data-csm="saw-landing-page-request-approval-button-click"]')
+    .or(page.getByRole("button", { name: /request approval/i }))
+    .first()
+
+  return button
+    .waitFor({ state: "visible", timeout: timeoutMs })
+    .then(() => true)
+    .catch(() => false)
 }
 
 /** Opens the kat-dropdown condition picker and selects "New". */
