@@ -5,7 +5,12 @@ import { stdin as processStdin, stdout as processStdout } from "node:process"
 
 import { chromium, type BrowserContext, type Frame, type Locator, type Page } from "playwright"
 
-import { ensureSellerCentralLoggedIn, openAuthenticatedAmazonPage, searchSellerCentralForBarcode } from "./amazon.js"
+import {
+    clickSellThisProductWithNewCondition,
+    ensureSellerCentralLoggedIn,
+    openAuthenticatedAmazonPage,
+    searchSellerCentralForBarcode,
+} from "./amazon.js"
 import type { AppConfig, InputRow, ProcessResult, SearchMatch } from "./types.js"
 
 const PRODUCT_LINK_PATTERN = /\/products\/\d+/
@@ -132,11 +137,18 @@ const processRowsInContext = async (
         if (!result.removeFromProcessedFile && row.barcode.length > 0 && result.result !== "not_found") {
             const searchBarcode = result.exportBarcode || row.barcode
             let amazonHasResults = true
+            let amazonIsSingleResult = false
             try {
                 const searchOutcome = await searchSellerCentralForBarcode(amazonPage, config, searchBarcode)
                 amazonHasResults = searchOutcome.hasResults
+                amazonIsSingleResult = searchOutcome.isSingleResult
+                const searchSummary = amazonHasResults
+                    ? amazonIsSingleResult
+                        ? "single result"
+                        : "multiple results"
+                    : "no results"
                 console.log(
-                    `[amazon-search] ${row.sourceFileName}:${row.lineNumber} ${searchBarcode} - ${amazonHasResults ? "results" : "no results"}`,
+                    `[amazon-search] ${row.sourceFileName}:${row.lineNumber} ${searchBarcode} - ${searchSummary}`,
                 )
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error)
@@ -147,6 +159,19 @@ const processRowsInContext = async (
                 if (!amazonHasResults) {
                     await autoApplyNotListedTag(page, config, row, result)
                 } else {
+                    if (amazonIsSingleResult) {
+                        try {
+                            await clickSellThisProductWithNewCondition(amazonPage)
+                            console.log(
+                                `[amazon-sell-click] ${row.sourceFileName}:${row.lineNumber} ${searchBarcode} - clicked Sell this product`,
+                            )
+                        } catch (error) {
+                            const message = error instanceof Error ? error.message : String(error)
+                            console.log(
+                                `[amazon-sell-click-warn] ${row.sourceFileName}:${row.lineNumber} ${searchBarcode} - ${message}`,
+                            )
+                        }
+                    }
                     await applyOperatorTagDecision(page, config, row, result)
                 }
             }

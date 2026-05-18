@@ -83,5 +83,37 @@ export const searchSellerCentralForBarcode = async (page: Page, _config: AppConf
     .isVisible({ timeout: 3000 })
     .catch(() => false)
 
-  return { hasResults: !hasNoResults }
+  if (hasNoResults) {
+    return { hasResults: false, isSingleResult: false }
+  }
+
+  const sellButtonCount = await page
+    .getByRole("button", { name: /^sell this product$/i })
+    .count()
+    .catch(() => 0)
+
+  return { hasResults: true, isSingleResult: sellButtonCount === 1 }
+}
+
+/** Selects "New" in the condition dropdown and clicks "Sell this product". Single-result pages only. */
+export const clickSellThisProductWithNewCondition = async (page: Page) => {
+  await selectNewCondition(page)
+
+  const sellButton = page.getByRole("button", { name: /^sell this product$/i }).first()
+  await sellButton.click({ timeout: 5000 })
+}
+
+/** Opens the kat-dropdown condition picker and selects "New". */
+const selectNewCondition = async (page: Page) => {
+  const dropdown = page.locator('[data-testid="conditions-dropdown"]').first()
+  await dropdown.waitFor({ state: "attached", timeout: 5000 })
+
+  await dropdown.click({ timeout: 3000 })
+
+  const newOption = page
+    .locator('[data-testid="conditions-dropdown"] kat-option[value="new"]')
+    .or(page.getByRole("option", { name: /^new$/i }))
+    .first()
+
+  await newOption.click({ timeout: 3000 })
 }
