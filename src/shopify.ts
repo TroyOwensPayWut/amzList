@@ -9,7 +9,7 @@ import { ensureSellerCentralLoggedIn, openAuthenticatedAmazonPage, searchSellerC
 import type { AppConfig, InputRow, ProcessResult, SearchMatch } from "./types.js"
 
 const PRODUCT_LINK_PATTERN = /\/products\/\d+/
-const CATEGORY_KEYWORDS = ["clothing", "shoes", "pants"] as const
+const CATEGORY_KEYWORDS = ["clothing", "shoes", "pants", "vests", "coats", "jackets"] as const;
 const CATEGORY_PAGE_LABELS = ["description", "media", "price", "inventory", "variants", "save"] as const
 const CATEGORY_DEBUG_TEXT_LIMIT = 400
 
