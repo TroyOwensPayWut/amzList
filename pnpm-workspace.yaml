@@ -1,2 +1,10 @@
+packages:
+  - .
+
+onlyBuiltDependencies:
+  - esbuild
+  - electron
 allowBuilds:
-  esbuild: set this to true or false
+  esbuild: true
+  electron: true
+  electron-winstaller: false

@@ -4,3 +4,5 @@ node_modules/
 output/
 playwright-report/
 inputs/
+dist/
+release/

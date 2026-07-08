@@ -9,7 +9,9 @@ const SHOPIFY_DO_NOT_LIST_TAG_NAME = "amz do not list"
 const SHOPIFY_LOGIN_TIMEOUT_MS = 180000
 const AMAZON_LOGIN_TIMEOUT_MS = 180000
 const AMAZON_SELLER_CENTRAL_URL = "https://sellercentral.amazon.com"
-const SHOPIFY_BROWSER_CHANNEL: "chrome" | "msedge" | undefined = undefined
+// "chrome" uses the user's installed Google Chrome. undefined would need Playwright's
+// downloaded Chromium, which packaged end users won't have. Google Chrome must be installed.
+const SHOPIFY_BROWSER_CHANNEL: "chrome" | "msedge" | undefined = "chrome"
 
 /** Parses CLI flags into normalized script options. */
 export const parseCliOptions = () => {
@@ -59,13 +61,13 @@ export const parseCliOptions = () => {
 
 /** Builds the full application config from constants and CLI flags. */
 export const buildConfig = (cliOptions: CliOptions) => {
-  const outputRootDir = path.resolve(process.cwd(), "output")
+  const outputRootDir = cliOptions.outputRootDir ?? path.resolve(process.cwd(), "output")
   const logsDir = path.join(outputRootDir, "logs")
   const processedProductsDir = path.join(outputRootDir, "processedProducts")
-  const inputsDir = path.resolve(process.cwd(), "inputs")
+  const inputsDir = cliOptions.inputsDir ?? path.resolve(process.cwd(), "inputs")
   const archivedInputsDir = path.join(inputsDir, "archive")
   const screenshotDir = path.join(logsDir, "screenshots")
-  const profileDir = path.resolve(process.cwd(), ".auth", "profile")
+  const profileDir = cliOptions.profileDir ?? path.resolve(process.cwd(), ".auth", "profile")
   const productsUrl = `https://${SHOPIFY_STORE_DOMAIN}/admin/products`
 
   return {

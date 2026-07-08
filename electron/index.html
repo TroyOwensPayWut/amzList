@@ -1,0 +1,163 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>amzList</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      padding: 16px;
+      gap: 12px;
+    }
+    header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    button {
+      font: inherit;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(127, 127, 127, 0.4);
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+    }
+    button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    label.check { display: flex; align-items: center; gap: 6px; }
+    #status { margin-left: auto; opacity: 0.7; }
+    #promptCard {
+      border: 1px solid rgba(127, 127, 127, 0.4);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #promptCard.visible { display: flex; }
+    #productLabel { font-weight: 600; }
+    .promptRow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    #customTag {
+      font: inherit;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(127, 127, 127, 0.4);
+      width: 200px;
+      background: transparent;
+      color: inherit;
+    }
+    #log {
+      flex: 1;
+      overflow-y: auto;
+      margin: 0;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(127, 127, 127, 0.12);
+      font: 12px/1.5 ui-monospace, Menlo, monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    body.drag #log { outline: 2px dashed #2563eb; outline-offset: -4px; }
+    .err { color: #dc2626; }
+    .hint { opacity: 0.6; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <button id="authBtn">Log in (Shopify + Amazon)</button>
+    <button id="runBtn" class="primary">Start run</button>
+    <label class="check"><input type="checkbox" id="dryRun" /> Dry run</label>
+    <button id="addBtn">Add CSV files…</button>
+    <button id="outputBtn">Open output folder</button>
+    <span id="status">Idle</span>
+  </header>
+
+  <div id="promptCard">
+    <div id="productLabel"></div>
+    <div class="promptRow" id="optionButtons"></div>
+    <div class="promptRow">
+      <input id="customTag" placeholder="Type your own tag" />
+      <button id="addTag" class="primary">Add tag</button>
+    </div>
+  </div>
+
+  <pre id="log"></pre>
+  <div class="hint">Drop CSV files anywhere to add them. Inputs: ~/Documents/amzList/inputs · Results: ~/Downloads/amzList</div>
+
+  <script>
+    const $ = (id) => document.getElementById(id)
+    const log = $("log")
+    const promptCard = $("promptCard")
+
+    const appendLog = ({ level, line }) => {
+      const span = document.createElement("span")
+      if (level === "error") span.className = "err"
+      span.textContent = line + "\n"
+      log.appendChild(span)
+      log.scrollTop = log.scrollHeight
+    }
+    amzList.onLog(appendLog)
+
+    amzList.onBusy((busy) => {
+      $("runBtn").disabled = busy
+      $("authBtn").disabled = busy
+      $("status").textContent = busy ? "Running…" : "Idle"
+      if (!busy) hidePrompt()
+    })
+
+    const hidePrompt = () => promptCard.classList.remove("visible")
+    const respond = (tag) => {
+      hidePrompt()
+      amzList.respond(tag)
+    }
+
+    amzList.onPrompt(({ row, options }) => {
+      $("productLabel").textContent = `${row.sourceFileName}:${row.lineNumber} — ${row.barcode}`
+      const holder = $("optionButtons")
+      holder.innerHTML = ""
+      for (const option of options) {
+        const btn = document.createElement("button")
+        btn.textContent = option.label
+        btn.onclick = () => respond(option.tag)
+        holder.appendChild(btn)
+      }
+      $("customTag").value = ""
+      promptCard.classList.add("visible")
+      $("customTag").focus()
+    })
+
+    const submitCustom = () => {
+      const value = $("customTag").value.trim()
+      if (!value) {
+        appendLog({ level: "error", line: "Enter a tag or pick an option above." })
+        $("customTag").focus()
+        return
+      }
+      respond(value)
+    }
+    $("addTag").onclick = submitCustom
+    $("customTag").onkeydown = (e) => { if (e.key === "Enter") submitCustom() }
+
+    $("runBtn").onclick = () => amzList.startRun($("dryRun").checked)
+    $("authBtn").onclick = () => amzList.startAuth()
+    $("addBtn").onclick = async () => { await amzList.addCsvDialog() }
+    $("outputBtn").onclick = () => amzList.openOutput()
+
+    // Drag and drop CSVs anywhere onto the window.
+    document.addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drag") })
+    document.addEventListener("dragleave", (e) => { if (e.relatedTarget === null) document.body.classList.remove("drag") })
+    document.addEventListener("drop", async (e) => {
+      e.preventDefault()
+      document.body.classList.remove("drag")
+      const paths = [...e.dataTransfer.files]
+        .map((f) => amzList.pathForFile(f))
+        .filter((p) => p && p.toLowerCase().endsWith(".csv"))
+      if (paths.length) await amzList.addFiles(paths)
+      else appendLog({ level: "error", line: "No CSV files in that drop." })
+    })
+  </script>
+</body>
+</html>

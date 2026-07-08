@@ -36,7 +36,25 @@ Configuration lives as constants at the top of `src/config.ts`. Edit it directly
 - `SHOPIFY_DO_NOT_LIST_TAG_NAME` - default `amz do not list`
 - `SHOPIFY_LOGIN_TIMEOUT_MS` / `AMAZON_LOGIN_TIMEOUT_MS` - default `180000`
 - `AMAZON_SELLER_CENTRAL_URL` - default `https://sellercentral.amazon.com`; use a regional URL such as `https://sellercentral.amazon.co.uk` if needed
-- `SHOPIFY_BROWSER_CHANNEL` - leave `undefined`, or set to `"chrome"` / `"msedge"` to look more like a normal browser session
+- `SHOPIFY_BROWSER_CHANNEL` - defaults to `"chrome"` (uses the system Google Chrome, which the Mac app relies on); set `undefined` to use Playwright's downloaded Chromium, or `"msedge"` for Edge
+
+## Mac app
+
+For a non-technical user, build the downloadable app instead of using the terminal:
+
+```bash
+pnpm dist:mac
+```
+
+The signed-ad-hoc universal `.dmg` lands in `release/`. To install:
+
+1. Open the `.dmg` and drag **amzList** to Applications.
+2. First launch is blocked by macOS ("cannot verify the developer").
+3. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** (once).
+
+**Google Chrome must be installed** — the app drives the system Chrome.
+
+In the app: **Log in (Shopify + Amazon)** once, drop CSV files onto the window (or **Add CSV files…**), tick **Dry run** to preview, then **Start run**. When a product needs an operator decision, a card shows the barcode with one button per tag and a field for a custom tag. Inputs are stored in `~/Documents/amzList/inputs`; results land in `~/Downloads/amzList`.
 
 ## Usage
 
@@ -72,10 +90,11 @@ When the auto-rules do not apply and Amazon Seller Central returns at least one 
 3) amz do not list
 4) AMZF: MM-DD-YYYY   (today's date)
 5) AMZ wrong pack size
-6) Type your own tag
+6) amz not worth listing
+7) Type your own tag
 ```
 
-Pick `1` to leave the row in `ProcessedProducts.csv` without changing Shopify, `6` to enter any custom tag, or any other option to apply that tag to the open Shopify product. Dry runs report what they would have done without saving.
+Pick `1` to leave the row in `ProcessedProducts.csv` without changing Shopify, `7` to enter any custom tag, or any other option to apply that tag to the open Shopify product. Dry runs report what they would have done without saving. The Mac app shows the same choices as buttons plus a custom-tag field.
 
 ## Tagging precedence
 

@@ -12,7 +12,7 @@ import {
     openAuthenticatedAmazonPage,
     searchSellerCentralForBarcode,
 } from "./amazon.js"
-import type { AppConfig, InputRow, ProcessResult, SearchMatch } from "./types.js"
+import type { AppConfig, InputRow, ProcessResult, PromptTag, SearchMatch, TagOption } from "./types.js"
 
 const PRODUCT_LINK_PATTERN = /\/products\/\d+/
 const CATEGORY_KEYWORDS = ["clothing", "shoes", "pants", "vests", "coats", "jackets"] as const;
@@ -20,7 +20,7 @@ const CATEGORY_PAGE_LABELS = ["description", "media", "price", "inventory", "var
 const CATEGORY_DEBUG_TEXT_LIMIT = 400
 
 /** Runs the browser automation that tags Shopify products from barcode rows. */
-export const processRowsInShopify = async (config: AppConfig, rows: InputRow[]) => {
+export const processRowsInShopify = async (config: AppConfig, rows: InputRow[], promptTag: PromptTag = promptViaTerminal) => {
     await fs.mkdir(config.profileDir, { recursive: true })
     await fs.mkdir(config.screenshotDir, { recursive: true })
 
@@ -28,14 +28,14 @@ export const processRowsInShopify = async (config: AppConfig, rows: InputRow[]) 
 
     try {
         const amazonPage = await openAuthenticatedAmazonPage(context, config)
-        return await processRowsInContext(context, amazonPage, config, rows)
+        return await processRowsInContext(context, amazonPage, config, rows, promptTag)
     } finally {
         await context.close()
     }
 }
 
 /** Runs multiple row batches in a single authenticated browser context. */
-export const processRowFilesInShopify = async (config: AppConfig, rowGroups: InputRow[][]) => {
+export const processRowFilesInShopify = async (config: AppConfig, rowGroups: InputRow[][], promptTag: PromptTag = promptViaTerminal) => {
     await fs.mkdir(config.profileDir, { recursive: true })
     await fs.mkdir(config.screenshotDir, { recursive: true })
 
@@ -49,7 +49,7 @@ export const processRowFilesInShopify = async (config: AppConfig, rowGroups: Inp
         for (const rows of rowGroups) {
             try {
                 outcomes.push({
-                    results: await processRowsInContext(context, amazonPage, config, rows),
+                    results: await processRowsInContext(context, amazonPage, config, rows, promptTag),
                 })
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error)
@@ -126,6 +126,7 @@ const processRowsInContext = async (
     amazonPage: Page,
     config: AppConfig,
     rows: InputRow[],
+    promptTag: PromptTag,
 ) => {
     const page = context.pages()[0] ?? (await context.newPage())
     const results: ProcessResult[] = []
@@ -187,7 +188,7 @@ const processRowsInContext = async (
                     if (approvalRequired) {
                         await autoApplyApprovalRequiredTag(page, config, row, result)
                     } else {
-                        await applyOperatorTagDecision(page, config, row, result)
+                        await applyOperatorTagDecision(page, config, row, result, promptTag)
                     }
                     if (approvalPopup) {
                         await approvalPopup.close().catch(() => undefined)
@@ -201,8 +202,18 @@ const processRowsInContext = async (
 }
 
 /** Prompts the operator after an Amazon search and optionally tags the open Shopify product. */
-const applyOperatorTagDecision = async (page: Page, config: AppConfig, row: InputRow, result: ProcessResult) => {
-    const customTag = await promptCustomTag(row)
+/** The preset operator choices; option order matches the terminal menu. "" tag = skip. */
+const buildTagOptions = (): TagOption[] => [
+    { label: "Skip (keep in CSV, no tag)", tag: "" },
+    { label: "amz not listed", tag: "AMZ not listed" },
+    { label: "amz do not list", tag: "AMZ do not list" },
+    { label: `AMZF: ${formatTodayMonthDayYear()}`, tag: `AMZF: ${formatTodayMonthDayYear()}` },
+    { label: "AMZ wrong pack size", tag: "AMZ wrong pack size" },
+    { label: "amz not worth listing", tag: "AMZ not worth listing" },
+]
+
+const applyOperatorTagDecision = async (page: Page, config: AppConfig, row: InputRow, result: ProcessResult, promptTag: PromptTag) => {
+    const customTag = await promptTag(row, buildTagOptions())
 
     if (!customTag) {
         return
@@ -300,46 +311,26 @@ const autoApplyApprovalRequiredTag = async (page: Page, config: AppConfig, row: 
     }
 }
 
-/** Reads operator input for a row and trims it; empty string means keep in output CSV. */
-const promptCustomTag = async (row: InputRow) => {
+/** Default operator prompt: a readline menu. Returns the chosen tag ("" = skip). */
+export const promptViaTerminal: PromptTag = async (row, options) => {
     const rl = readline.createInterface({ input: processStdin, output: processStdout })
 
     try {
-        const amzfTag = `AMZF: ${formatTodayMonthDayYear()}`
         const prefix = `[input-tag] ${row.sourceFileName}:${row.lineNumber} ${row.barcode}`
+        const customIndex = options.length + 1
+        const menu = options.map((option, index) => `  ${index + 1}) ${option.label}`).join("\n")
 
         while (true) {
             const answer = (
-                await rl.question(
-                    `${prefix}\n  1) Skip (keep in CSV, no tag)\n  2) amz not listed\n  3) amz do not list\n  4) ${amzfTag}\n  5) AMZ wrong pack size\n  6) amz not worth listing\n  7) Type your own tag\nSelect 1-7: `,
-                )
+                await rl.question(`${prefix}\n${menu}\n  ${customIndex}) Type your own tag\nSelect 1-${customIndex}: `)
             ).trim()
+            const choice = Number(answer)
 
-            if (answer === "1") {
-                return ""
+            if (Number.isInteger(choice) && choice >= 1 && choice <= options.length) {
+                return options[choice - 1].tag
             }
 
-            if (answer === "2") {
-                return "AMZ not listed"
-            }
-
-            if (answer === "3") {
-                return "AMZ do not list";
-            }
-
-            if (answer === "4") {
-                return amzfTag
-            }
-
-            if (answer === "5") {
-                return "AMZ wrong pack size"
-            }
-
-            if (answer === "6") {
-                return "AMZ not worth listing"
-            }
-
-            if (answer === "7") {
+            if (choice === customIndex) {
                 const custom = (await rl.question("Enter tag: ")).trim()
 
                 if (custom.length === 0) {
@@ -350,7 +341,7 @@ const promptCustomTag = async (row: InputRow) => {
                 return custom
             }
 
-            console.log("Invalid selection; enter 1, 2, 3, 4, 5, 6, or 7.")
+            console.log(`Invalid selection; enter 1-${customIndex}.`)
         }
     } finally {
         rl.close()

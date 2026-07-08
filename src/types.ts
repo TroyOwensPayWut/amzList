@@ -12,7 +12,20 @@ export type CliOptions = {
   headless: boolean
   authOnly: boolean
   slowMoMs: number
+  // Optional path overrides so the Electron app can redirect data out of process.cwd().
+  profileDir?: string
+  inputsDir?: string
+  outputRootDir?: string
 }
+
+/** One operator menu choice: a human label and the Shopify tag it applies ("" = skip). */
+export type TagOption = { label: string; tag: string }
+
+/** Asks the operator which tag to apply to a product; returns the tag ("" = skip, keep in CSV). */
+export type PromptTag = (
+  row: { sourceFileName: string; lineNumber: number; barcode: string },
+  options: TagOption[],
+) => Promise<string>
 
 export type AppConfig = {
   shopDomain: string
