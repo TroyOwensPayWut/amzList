@@ -1,11 +1,16 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 import { detectDelimiter, formatDelimitedLine, getRowsToProcess, parseDelimitedLine, readInputRows } from "./csv.js"
+import { launchChromeSession, type OpenSession } from "./session.js"
 import { processRowFilesInShopify, promptViaTerminal } from "./shopify.js"
 import type { AppConfig, InputRow, ProcessResult, PromptTag } from "./types.js"
 
 /** Reads input CSVs, tags products in Shopify, and writes reports. Shared by the CLI and Electron app. */
-export const runTagging = async (config: AppConfig, promptTag: PromptTag = promptViaTerminal) => {
+export const runTagging = async (
+  config: AppConfig,
+  promptTag: PromptTag = promptViaTerminal,
+  openSession: OpenSession = launchChromeSession,
+) => {
   await fs.mkdir(config.inputsDir, { recursive: true })
   await fs.mkdir(config.archivedInputsDir, { recursive: true })
 
@@ -46,7 +51,13 @@ export const runTagging = async (config: AppConfig, promptTag: PromptTag = promp
 
   if (pendingFileRuns.length > 0) {
     const rowGroups = pendingFileRuns.map((fileRun) => fileRun.rowsToProcess)
-    const perFileOutcomes = await processRowFilesInShopify(config, rowGroups, promptTag)
+    const session = await openSession(config)
+    let perFileOutcomes
+    try {
+      perFileOutcomes = await processRowFilesInShopify(session, config, rowGroups, promptTag)
+    } finally {
+      await session.close()
+    }
 
     for (let index = 0; index < pendingFileRuns.length; index += 1) {
       const fileRun = pendingFileRuns[index]

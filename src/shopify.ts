@@ -3,15 +3,15 @@ import path from "node:path"
 import readline from "node:readline/promises"
 import { stdin as processStdin, stdout as processStdout } from "node:process"
 
-import { chromium, type BrowserContext, type Frame, type Locator, type Page } from "playwright"
+import { chromium, type Frame, type Locator, type Page } from "playwright"
 
 import {
     clickSellThisProductWithNewCondition,
     detectSellingApplicationPage,
     ensureSellerCentralLoggedIn,
-    openAuthenticatedAmazonPage,
     searchSellerCentralForBarcode,
 } from "./amazon.js"
+import type { BrowserSession } from "./session.js"
 import type { AppConfig, InputRow, ProcessResult, PromptTag, SearchMatch, TagOption } from "./types.js"
 
 const PRODUCT_LINK_PATTERN = /\/products\/\d+/
@@ -19,51 +19,31 @@ const CATEGORY_KEYWORDS = ["clothing", "shoes", "pants", "vests", "coats", "jack
 const CATEGORY_PAGE_LABELS = ["description", "media", "price", "inventory", "variants", "save"] as const
 const CATEGORY_DEBUG_TEXT_LIMIT = 400
 
-/** Runs the browser automation that tags Shopify products from barcode rows. */
-export const processRowsInShopify = async (config: AppConfig, rows: InputRow[], promptTag: PromptTag = promptViaTerminal) => {
-    await fs.mkdir(config.profileDir, { recursive: true })
+/** Runs multiple row batches against an already-authenticated session (owned by the caller). */
+export const processRowFilesInShopify = async (
+    session: BrowserSession,
+    config: AppConfig,
+    rowGroups: InputRow[][],
+    promptTag: PromptTag = promptViaTerminal,
+) => {
     await fs.mkdir(config.screenshotDir, { recursive: true })
 
-    const context = await createAuthenticatedContext(config)
+    const { shopifyPage, amazonPage } = session
+    const outcomes: FileProcessingOutcome[] = []
 
-    try {
-        const amazonPage = await openAuthenticatedAmazonPage(context, config)
-        return await processRowsInContext(context, amazonPage, config, rows, promptTag)
-    } finally {
-        await context.close()
-    }
-}
-
-/** Runs multiple row batches in a single authenticated browser context. */
-export const processRowFilesInShopify = async (config: AppConfig, rowGroups: InputRow[][], promptTag: PromptTag = promptViaTerminal) => {
-    await fs.mkdir(config.profileDir, { recursive: true })
-    await fs.mkdir(config.screenshotDir, { recursive: true })
-
-    const context = await createAuthenticatedContext(config)
-
-    try {
-        const amazonPage = await openAuthenticatedAmazonPage(context, config)
-
-        const outcomes: FileProcessingOutcome[] = []
-
-        for (const rows of rowGroups) {
-            try {
-                outcomes.push({
-                    results: await processRowsInContext(context, amazonPage, config, rows, promptTag),
-                })
-            } catch (error) {
-                const message = error instanceof Error ? error.message : String(error)
-                const page = context.pages()[0] ?? (await context.newPage())
-
-                await ensureLoggedIn(page, config).catch(() => undefined)
-                outcomes.push({ error: message, results: [] })
-            }
+    for (const rows of rowGroups) {
+        try {
+            outcomes.push({
+                results: await processRowsInContext(shopifyPage, amazonPage, config, rows, promptTag),
+            })
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error)
+            await ensureLoggedIn(shopifyPage, config).catch(() => undefined)
+            outcomes.push({ error: message, results: [] })
         }
-
-        return outcomes
-    } finally {
-        await context.close()
     }
+
+    return outcomes
 }
 
 /** Opens Shopify and Amazon Seller Central as two tabs in one window for a one-time manual login. */
@@ -89,7 +69,7 @@ export const runAuthOnly = async (config: AppConfig) => {
 }
 
 /** Creates a persistent browser profile that can reuse a real Shopify session. */
-const createContext = async (config: AppConfig) => {
+export const createContext = async (config: AppConfig) => {
     const context = await chromium.launchPersistentContext(config.profileDir, {
         channel: config.browserChannel,
         headless: config.headless,
@@ -106,29 +86,14 @@ const createContext = async (config: AppConfig) => {
     return context
 }
 
-/** Creates an authenticated browser context that can be reused across multiple files. */
-const createAuthenticatedContext = async (config: AppConfig) => {
-    const context = await createContext(config)
-
-    try {
-        const page = context.pages()[0] ?? (await context.newPage())
-        await ensureLoggedIn(page, config)
-        return context
-    } catch (error) {
-        await context.close()
-        throw error
-    }
-}
-
-/** Processes rows using an existing authenticated browser context. */
+/** Processes rows against the session's Shopify + Amazon pages. */
 const processRowsInContext = async (
-    context: BrowserContext,
+    page: Page,
     amazonPage: Page,
     config: AppConfig,
     rows: InputRow[],
     promptTag: PromptTag,
 ) => {
-    const page = context.pages()[0] ?? (await context.newPage())
     const results: ProcessResult[] = []
 
     for (const row of rows) {
@@ -363,7 +328,7 @@ type FileProcessingOutcome = {
 }
 
 /** Opens Shopify and waits for a valid authenticated admin session. */
-const ensureLoggedIn = async (page: Page, config: AppConfig) => {
+export const ensureLoggedIn = async (page: Page, config: AppConfig) => {
     await page.goto(config.productsUrl, { waitUntil: "domcontentloaded" })
 
     if (await isProductsPage(page)) {
