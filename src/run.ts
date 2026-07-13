@@ -1,16 +1,12 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 import { detectDelimiter, formatDelimitedLine, getRowsToProcess, parseDelimitedLine, readInputRows } from "./csv.js"
-import { launchChromeSession, type OpenSession } from "./session.js"
-import { processRowFilesInShopify, promptViaTerminal } from "./shopify.js"
+import type { OpenSession } from "./session.js"
+import { processRowFilesInShopify } from "./shopify.js"
 import type { AppConfig, InputRow, ProcessResult, PromptTag } from "./types.js"
 
-/** Reads input CSVs, tags products in Shopify, and writes reports. Shared by the CLI and Electron app. */
-export const runTagging = async (
-  config: AppConfig,
-  promptTag: PromptTag = promptViaTerminal,
-  openSession: OpenSession = launchChromeSession,
-) => {
+/** Reads input CSVs, tags products in Shopify, and writes reports (the Electron app injects prompt + session). */
+export const runTagging = async (config: AppConfig, promptTag: PromptTag, openSession: OpenSession) => {
   await fs.mkdir(config.inputsDir, { recursive: true })
   await fs.mkdir(config.archivedInputsDir, { recursive: true })
 

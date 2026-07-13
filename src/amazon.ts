@@ -1,19 +1,6 @@
-import type { BrowserContext, Page } from "playwright"
+import type { Page } from "playwright"
 
 import type { AppConfig } from "./types.js"
-
-/** Opens a new Seller Central tab on an existing context and ensures it is authenticated. */
-export const openAuthenticatedAmazonPage = async (context: BrowserContext, config: AppConfig) => {
-  const page = await context.newPage()
-
-  try {
-    await ensureSellerCentralLoggedIn(page, config)
-    return page
-  } catch (error) {
-    await page.close().catch(() => undefined)
-    throw error
-  }
-}
 
 /** Navigates to Seller Central and waits for an authenticated dashboard. */
 export const ensureSellerCentralLoggedIn = async (page: Page, config: AppConfig) => {
@@ -23,13 +10,7 @@ export const ensureSellerCentralLoggedIn = async (page: Page, config: AppConfig)
     return
   }
 
-  if (config.headless) {
-    throw new Error("Amazon Seller Central is not authenticated. Re-run with --auth-only (without --headless) to log in.")
-  }
-
-  console.log(
-    "Complete the Amazon Seller Central login in the opened browser tab. The local browser profile will remember the session for future runs.",
-  )
+  console.log("Complete the Amazon Seller Central login in the Amazon tab. The session is remembered for future runs.")
   await waitForAuthenticatedSellerCentral(page, config)
 }
 

@@ -6,22 +6,17 @@
   "type": "module",
   "main": "electron/main.js",
   "scripts": {
-    "auth": "tsx src/index.ts --auth-only",
-    "start": "tsx src/index.ts",
-    "dry-run": "tsx src/index.ts --dry-run",
     "typecheck": "tsc --noEmit",
     "ui": "tsc && electron .",
     "dist:mac": "tsc && electron-builder --mac"
   },
   "dependencies": {
-    "dotenv": "^16.4.7",
     "playwright": "^1.53.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.10",
     "electron": "^37.2.0",
     "electron-builder": "^26.0.12",
-    "tsx": "^4.19.4",
     "typescript": "^5.8.3"
   },
   "build": {

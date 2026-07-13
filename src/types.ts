@@ -7,13 +7,10 @@ export type InputRow = {
   rawLine: string
 }
 
-export type CliOptions = {
+export type LaunchOptions = {
   dryRun: boolean
-  headless: boolean
-  authOnly: boolean
   slowMoMs: number
   // Optional path overrides so the Electron app can redirect data out of process.cwd().
-  profileDir?: string
   inputsDir?: string
   outputRootDir?: string
 }
@@ -38,12 +35,10 @@ export type AppConfig = {
   inputsDir: string
   archivedInputsDir: string
   screenshotDir: string
-  profileDir: string
   productsUrl: string
   amazonSellerCentralUrl: string
   amazonLoginTimeoutMs: number
-  browserChannel?: "chrome" | "msedge"
-} & CliOptions
+} & LaunchOptions
 
 export type ResultStatus =
   | "tagged"

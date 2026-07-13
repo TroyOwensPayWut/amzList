@@ -1,9 +1,7 @@
 import fs from "node:fs/promises"
 import path from "node:path"
-import readline from "node:readline/promises"
-import { stdin as processStdin, stdout as processStdout } from "node:process"
 
-import { chromium, type Frame, type Locator, type Page } from "playwright"
+import type { Frame, Locator, Page } from "playwright"
 
 import {
     clickSellThisProductWithNewCondition,
@@ -24,7 +22,7 @@ export const processRowFilesInShopify = async (
     session: BrowserSession,
     config: AppConfig,
     rowGroups: InputRow[][],
-    promptTag: PromptTag = promptViaTerminal,
+    promptTag: PromptTag,
 ) => {
     await fs.mkdir(config.screenshotDir, { recursive: true })
 
@@ -44,46 +42,6 @@ export const processRowFilesInShopify = async (
     }
 
     return outcomes
-}
-
-/** Opens Shopify and Amazon Seller Central as two tabs in one window for a one-time manual login. */
-export const runAuthOnly = async (config: AppConfig) => {
-    await fs.mkdir(config.profileDir, { recursive: true })
-
-    const interactiveConfig = {
-        ...config,
-        headless: false,
-    } satisfies AppConfig
-
-    const context = await createContext(interactiveConfig)
-
-    try {
-        const shopifyPage = context.pages()[0] ?? (await context.newPage())
-        await ensureLoggedIn(shopifyPage, interactiveConfig)
-
-        const amazonPage = await context.newPage()
-        await ensureSellerCentralLoggedIn(amazonPage, interactiveConfig)
-    } finally {
-        await context.close()
-    }
-}
-
-/** Creates a persistent browser profile that can reuse a real Shopify session. */
-export const createContext = async (config: AppConfig) => {
-    const context = await chromium.launchPersistentContext(config.profileDir, {
-        channel: config.browserChannel,
-        headless: config.headless,
-        slowMo: config.slowMoMs,
-        viewport: { width: 1440, height: 960 },
-        args: ["--disable-blink-features=AutomationControlled"],
-    })
-
-    // tsx/esbuild injects __name() calls to preserve Function.name. Playwright
-    // serialises evaluate callbacks into the browser where that helper is absent.
-    // Defining a no-op shim via a string avoids esbuild transforming it too.
-    await context.addInitScript("window.__name = function(fn) { return fn; };")
-
-    return context
 }
 
 /** Processes rows against the session's Shopify + Amazon pages. */
@@ -276,43 +234,6 @@ const autoApplyApprovalRequiredTag = async (page: Page, config: AppConfig, row: 
     }
 }
 
-/** Default operator prompt: a readline menu. Returns the chosen tag ("" = skip). */
-export const promptViaTerminal: PromptTag = async (row, options) => {
-    const rl = readline.createInterface({ input: processStdin, output: processStdout })
-
-    try {
-        const prefix = `[input-tag] ${row.sourceFileName}:${row.lineNumber} ${row.barcode}`
-        const customIndex = options.length + 1
-        const menu = options.map((option, index) => `  ${index + 1}) ${option.label}`).join("\n")
-
-        while (true) {
-            const answer = (
-                await rl.question(`${prefix}\n${menu}\n  ${customIndex}) Type your own tag\nSelect 1-${customIndex}: `)
-            ).trim()
-            const choice = Number(answer)
-
-            if (Number.isInteger(choice) && choice >= 1 && choice <= options.length) {
-                return options[choice - 1].tag
-            }
-
-            if (choice === customIndex) {
-                const custom = (await rl.question("Enter tag: ")).trim()
-
-                if (custom.length === 0) {
-                    console.log("Empty tag entered; please choose again.")
-                    continue
-                }
-
-                return custom
-            }
-
-            console.log(`Invalid selection; enter 1-${customIndex}.`)
-        }
-    } finally {
-        rl.close()
-    }
-}
-
 /** Formats today's date as MM-DD-YYYY in the local timezone. */
 const formatTodayMonthDayYear = () => {
     const now = new Date()
@@ -335,11 +256,7 @@ export const ensureLoggedIn = async (page: Page, config: AppConfig) => {
         return
     }
 
-    if (config.headless) {
-        throw new Error("Shopify is not authenticated. Re-run without --headless and complete the login manually.")
-    }
-
-    console.log("Complete the Shopify login in the opened browser window. The local browser profile will remember the session for future runs.")
+    console.log("Complete the Shopify login in the Shopify tab. The session is remembered for future runs.")
     await waitForAuthenticatedAdmin(page, config)
 }
 

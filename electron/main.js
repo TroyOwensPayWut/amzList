@@ -27,20 +27,20 @@ app.userAgentFallback = app.userAgentFallback
 const HEADER_PX = 150
 
 // cwd is "/" in a packaged app, so pin every path explicitly.
-// Profile lives in the app's own data folder; CSVs in ~/Documents/amzList so the user can find
-// them in Finder; results go to ~/Downloads/amzList where downloads normally land.
-const profileDir = path.join(app.getPath("userData"), "profile")
+// CSVs live in ~/Documents/amzList so the user can find them in Finder;
+// results go to ~/Downloads/amzList where downloads normally land.
+// (Login sessions persist in Electron's own userData session automatically.)
 const inputsDir = path.join(app.getPath("documents"), "amzList", "inputs")
 const outputRootDir = path.join(app.getPath("downloads"), "amzList")
 
-for (const dir of [profileDir, inputsDir, outputRootDir]) {
+for (const dir of [inputsDir, outputRootDir]) {
   fs.mkdirSync(dir, { recursive: true })
 }
 
 let win = null
 const send = (channel, payload) => win?.webContents.send(channel, payload)
 
-// The whole CLI reports via console.log/error — mirror both into the UI log pane.
+// The run loop reports via console.log/error — mirror both into the UI log pane.
 for (const level of ["log", "error"]) {
   const original = console[level].bind(console)
   console[level] = (...args) => {
@@ -111,10 +111,7 @@ ipcMain.on("activate-tab", (_event, id) => activateTab(id))
 const makeConfig = (extra = {}) =>
   buildConfig({
     dryRun: false,
-    headless: false,
-    authOnly: false,
     slowMoMs: 250,
-    profileDir,
     inputsDir,
     outputRootDir,
     ...extra,
