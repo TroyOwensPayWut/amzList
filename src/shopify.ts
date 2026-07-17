@@ -111,7 +111,7 @@ const processRowsInContext = async (
                     if (approvalRequired) {
                         await autoApplyApprovalRequiredTag(page, config, row, result)
                     } else {
-                        await applyOperatorTagDecision(page, config, row, result, promptTag)
+                        await applyOperatorTagDecision(page, row, result, promptTag)
                     }
                     if (approvalPopup) {
                         await approvalPopup.close().catch(() => undefined)
@@ -135,7 +135,7 @@ const buildTagOptions = (): TagOption[] => [
     { label: "amz not worth listing", tag: "AMZ not worth listing" },
 ]
 
-const applyOperatorTagDecision = async (page: Page, config: AppConfig, row: InputRow, result: ProcessResult, promptTag: PromptTag) => {
+const applyOperatorTagDecision = async (page: Page, row: InputRow, result: ProcessResult, promptTag: PromptTag) => {
     const customTag = await promptTag(row, buildTagOptions())
 
     if (!customTag) {
@@ -147,14 +147,6 @@ const applyOperatorTagDecision = async (page: Page, config: AppConfig, row: Inpu
         result.result = "already_tagged"
         result.detail = `Product already has operator tag '${customTag}'`
         console.log(`[already_tagged] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
-        return
-    }
-
-    if (config.dryRun) {
-        result.removeFromProcessedFile = true
-        result.result = "skipped"
-        result.detail = `Dry run would add operator tag '${customTag}'`
-        console.log(`[skipped] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
         return
     }
 
@@ -182,14 +174,6 @@ const autoApplyNotListedTag = async (page: Page, config: AppConfig, row: InputRo
         return
     }
 
-    if (config.dryRun) {
-        result.removeFromProcessedFile = true
-        result.result = "skipped"
-        result.detail = `Dry run would auto-add tag '${tagName}' (no Amazon results)`
-        console.log(`[auto-skipped] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
-        return
-    }
-
     try {
         await addTagToProduct(page, tagName)
         result.removeFromProcessedFile = true
@@ -211,14 +195,6 @@ const autoApplyApprovalRequiredTag = async (page: Page, config: AppConfig, row: 
         result.result = "already_tagged"
         result.detail = `Product already has tag '${tagName}'`
         console.log(`[approval-already-tagged] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
-        return
-    }
-
-    if (config.dryRun) {
-        result.removeFromProcessedFile = true
-        result.result = "skipped"
-        result.detail = `Dry run would auto-add tag '${tagName}' (Amazon requires approval)`
-        console.log(`[approval-skipped] ${row.sourceFileName}:${row.lineNumber} ${row.barcode} - ${result.detail}`)
         return
     }
 
@@ -290,7 +266,6 @@ const processSingleRow = async (page: Page, config: AppConfig, row: InputRow) =>
                 row,
                 config.notListedTagName,
                 "CSV status contains 'Not in Amazon'",
-                config,
                 resolvedBarcode,
             )
         }
@@ -318,7 +293,6 @@ const processSingleRow = async (page: Page, config: AppConfig, row: InputRow) =>
             row,
             config.doNotListTagName,
             `Product category '${category}' matched clothing/shoes/pants rules`,
-            config,
             resolvedBarcode,
         )
     } catch (error) {
@@ -334,15 +308,10 @@ const tagProductForReason = async (
     row: InputRow,
     tagName: string,
     reason: string,
-    config: AppConfig,
     resolvedBarcode: string,
 ) => {
     if (await productAlreadyHasTag(page, tagName)) {
         return buildResult(row, "already_tagged", `Product already has tag '${tagName}' (${reason})`, true, resolvedBarcode, true)
-    }
-
-    if (config.dryRun) {
-        return buildResult(row, "skipped", `Dry run would add tag '${tagName}' (${reason})`, true, resolvedBarcode, true)
     }
 
     await addTagToProduct(page, tagName)

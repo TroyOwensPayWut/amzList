@@ -110,7 +110,6 @@ ipcMain.on("activate-tab", (_event, id) => activateTab(id))
 
 const makeConfig = (extra = {}) =>
   buildConfig({
-    dryRun: false,
     slowMoMs: 250,
     inputsDir,
     outputRootDir,
@@ -198,8 +197,8 @@ const runTask = async (task) => {
   }
 }
 
-ipcMain.on("start-run", (_event, { dryRun } = {}) =>
-  runTask(() => runTagging(makeConfig({ dryRun: !!dryRun }), promptTag, openElectronSession)),
+ipcMain.on("start-run", () =>
+  runTask(() => runTagging(makeConfig(), promptTag, openElectronSession)),
 )
 ipcMain.on("start-auth", () =>
   runTask(async () => {

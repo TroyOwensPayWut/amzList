@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron")
 
 contextBridge.exposeInMainWorld("amzList", {
-  startRun: (dryRun) => ipcRenderer.send("start-run", { dryRun }),
+  startRun: () => ipcRenderer.send("start-run"),
   startAuth: () => ipcRenderer.send("start-auth"),
   respond: (tag) => ipcRenderer.send("prompt-response", tag),
   addCsvDialog: () => ipcRenderer.invoke("add-csv"),

@@ -86,7 +86,6 @@
     <div class="row">
       <button id="authBtn">Log in (Shopify + Amazon)</button>
       <button id="runBtn" class="primary">Start run</button>
-      <label class="check"><input type="checkbox" id="dryRun" /> Dry run</label>
       <button id="addBtn">Add CSV files…</button>
       <button id="outputBtn">Open output folder</button>
       <span id="status">Idle</span>
@@ -203,7 +202,7 @@
       if (!busy) setPromptActive(false)
     })
 
-    $("runBtn").onclick = () => amzList.startRun($("dryRun").checked)
+    $("runBtn").onclick = () => amzList.startRun()
     $("authBtn").onclick = () => amzList.startAuth()
     $("addBtn").onclick = async () => { await amzList.addCsvDialog() }
     $("outputBtn").onclick = () => amzList.openOutput()

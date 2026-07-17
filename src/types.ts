@@ -8,7 +8,6 @@ export type InputRow = {
 }
 
 export type LaunchOptions = {
-  dryRun: boolean
   slowMoMs: number
   // Optional path overrides so the Electron app can redirect data out of process.cwd().
   inputsDir?: string
