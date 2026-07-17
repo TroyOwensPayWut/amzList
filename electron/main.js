@@ -9,6 +9,16 @@ import { ensureSellerCentralLoggedIn } from "../dist/amazon.js"
 import { buildConfig } from "../dist/config.js"
 import { runTagging } from "../dist/run.js"
 import { ensureLoggedIn } from "../dist/shopify.js"
+import {
+  beginRun,
+  clearDiagnostics,
+  hasDiagnostics,
+  importCsvFiles,
+  initializeStorage,
+  listInterruptedRuns,
+  removeRunWorkspace,
+  retainDiagnostics,
+} from "./storage.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -26,16 +36,9 @@ app.userAgentFallback = app.userAgentFallback
 // Must match the #header height in index.html.
 const HEADER_PX = 150
 
-// cwd is "/" in a packaged app, so pin every path explicitly.
-// CSVs live in ~/Documents/amzList so the user can find them in Finder;
-// results go to ~/Downloads/amzList where downloads normally land.
-// (Login sessions persist in Electron's own userData session automatically.)
-const inputsDir = path.join(app.getPath("documents"), "amzList", "inputs")
-const outputRootDir = path.join(app.getPath("downloads"), "amzList")
-
-for (const dir of [inputsDir, outputRootDir]) {
-  fs.mkdirSync(dir, { recursive: true })
-}
+// Keep working files separate from Chromium's own directories within userData.
+// Login sessions persist in Electron's userData session automatically.
+const storage = initializeStorage(path.join(app.getPath("userData"), "app-data"))
 
 let win = null
 const send = (channel, payload) => win?.webContents.send(channel, payload)
@@ -111,8 +114,8 @@ ipcMain.on("activate-tab", (_event, id) => activateTab(id))
 const makeConfig = (extra = {}) =>
   buildConfig({
     slowMoMs: 250,
-    inputsDir,
-    outputRootDir,
+    inputsDir: storage.pendingDir,
+    outputRootDir: path.join(storage.dataRoot, "session"),
     ...extra,
   })
 
@@ -197,9 +200,147 @@ const runTask = async (task) => {
   }
 }
 
-ipcMain.on("start-run", () =>
-  runTask(() => runTagging(makeConfig(), promptTag, openElectronSession)),
-)
+/** Sends whether retained failure diagnostics can currently be revealed. */
+const sendDiagnosticsAvailability = () => {
+  send("diagnostics-available", hasDiagnostics(storage.diagnosticsDir))
+}
+
+/**
+ * Prompts until the staged export is saved or its discard is explicitly confirmed.
+ * @param {string} stagedFilePath
+ * @param {string} finalizationPath
+ */
+const saveProcessedExport = async (stagedFilePath, finalizationPath) => {
+  while (true) {
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+      title: "Save processed products",
+      defaultPath: "ProcessedProducts.csv",
+      buttonLabel: "Save Export",
+      filters: [{ name: "CSV", extensions: ["csv"] }],
+    })
+
+    if (!canceled && filePath) {
+      try {
+        fs.copyFileSync(stagedFilePath, filePath)
+        fs.writeFileSync(finalizationPath, "saved\n", "utf8")
+        console.log(`Processed products exported to ${filePath}`)
+        return
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        console.error(`Could not save the export: ${message}`)
+        await dialog.showMessageBox(win, {
+          type: "error",
+          title: "Export could not be saved",
+          message: "The processed products export could not be saved.",
+          detail: message,
+          buttons: ["Choose Another Location"],
+        })
+        continue
+      }
+    }
+
+    const { response } = await dialog.showMessageBox(win, {
+      type: "warning",
+      title: "Discard processed products export?",
+      message: "Discard this processed products export?",
+      detail: "This cannot be undone. The completed export will not be recoverable from amzList.",
+      buttons: ["Return to Save", "Discard Export"],
+      defaultId: 0,
+      cancelId: 0,
+    })
+
+    if (response === 1) {
+      fs.writeFileSync(finalizationPath, "discarded\n", "utf8")
+      console.log("Processed products export discarded.")
+      return
+    }
+  }
+}
+
+/** Recovers exports and diagnostics from runs interrupted by an app exit. */
+const recoverInterruptedRuns = async () => {
+  for (const workspace of listInterruptedRuns(storage)) {
+    if (fs.existsSync(workspace.finalizationPath)) {
+      removeRunWorkspace(workspace.runRoot)
+      continue
+    }
+
+    if (fs.existsSync(workspace.processedFilePath)) {
+      console.log("A processed products export from an interrupted run is ready to save.")
+      await saveProcessedExport(workspace.processedFilePath, workspace.finalizationPath)
+    } else if (fs.existsSync(workspace.logsDir)) {
+      clearDiagnostics(storage.diagnosticsDir)
+      retainDiagnostics(
+        storage.diagnosticsDir,
+        workspace.logsDir,
+        "The run was interrupted before a processed products export was created.",
+      )
+    } else if (!hasDiagnostics(storage.diagnosticsDir)) {
+      retainDiagnostics(
+        storage.diagnosticsDir,
+        workspace.logsDir,
+        "The run was interrupted before a processed products export was created.",
+      )
+    }
+
+    removeRunWorkspace(workspace.runRoot)
+  }
+
+  sendDiagnosticsAvailability()
+}
+
+/** Runs the pending import batch and finalizes its private workspace. */
+const executeRun = async () => {
+  const workspace = beginRun(storage)
+  if (!workspace) {
+    console.log("No input CSV files are waiting to be processed.")
+    return
+  }
+
+  clearDiagnostics(storage.diagnosticsDir)
+  sendDiagnosticsAvailability()
+
+  let processingFinished = false
+  let workspaceFinalized = false
+
+  try {
+    const summary = await runTagging(
+      makeConfig({ inputsDir: workspace.inputsDir, outputRootDir: workspace.outputRootDir }),
+      promptTag,
+      openElectronSession,
+    )
+    processingFinished = true
+
+    if (!summary) {
+      workspaceFinalized = true
+      return
+    }
+
+    if (summary.failedFiles.length > 0) {
+      retainDiagnostics(storage.diagnosticsDir, workspace.logsDir)
+    }
+
+    sendDiagnosticsAvailability()
+
+    if (summary.processedFilePath) {
+      await saveProcessedExport(summary.processedFilePath, workspace.finalizationPath)
+    }
+
+    workspaceFinalized = true
+  } catch (error) {
+    if (processingFinished) throw error
+
+    const message = error instanceof Error ? error.message : String(error)
+    retainDiagnostics(storage.diagnosticsDir, workspace.logsDir, message)
+    sendDiagnosticsAvailability()
+    workspaceFinalized = true
+    throw error
+  } finally {
+    if (workspaceFinalized) removeRunWorkspace(workspace.runRoot)
+  }
+}
+
+ipcMain.on("start-run", () => runTask(executeRun))
 ipcMain.on("start-auth", () =>
   runTask(async () => {
     await openElectronSession(makeConfig())
@@ -207,14 +348,14 @@ ipcMain.on("start-auth", () =>
   }),
 )
 
-// Copy CSVs (picked or drag-dropped) into the inputs folder the run reads from.
+/**
+ * Copies selected or dropped CSVs into private pending storage.
+ * @param {string[]} paths
+ */
 const importCsvs = (paths) => {
-  const csvs = paths.filter((p) => p.toLowerCase().endsWith(".csv"))
-  for (const src of csvs) {
-    fs.copyFileSync(src, path.join(inputsDir, path.basename(src)))
-  }
-  console.log(`Added ${csvs.length} CSV file(s) to ${inputsDir}`)
-  return csvs.length
+  const importedCount = importCsvFiles(storage.pendingDir, paths)
+  console.log(`Added ${importedCount} CSV file(s) to amzList.`)
+  return importedCount
 }
 
 ipcMain.handle("add-files", (_event, paths) => importCsvs(paths))
@@ -227,7 +368,12 @@ ipcMain.handle("add-csv", async () => {
   if (canceled) return 0
   return importCsvs(filePaths)
 })
-ipcMain.handle("open-output", () => shell.openPath(outputRootDir))
+ipcMain.handle("has-diagnostics", () => hasDiagnostics(storage.diagnosticsDir))
+ipcMain.handle("reveal-diagnostics", () => {
+  if (!hasDiagnostics(storage.diagnosticsDir)) return false
+  shell.showItemInFolder(storage.diagnosticsDir)
+  return true
+})
 
 const appIcon = path.join(__dirname, "icon.png")
 
@@ -244,8 +390,14 @@ app.whenReady().then(() => {
   win.on("resize", () => {
     for (const view of tabs.values()) view.setBounds(viewBounds())
   })
+  win.webContents.on("did-finish-load", handleRendererReady)
   win.loadFile(path.join(__dirname, "index.html"))
 })
 
-// ponytail: quitting mid-run just kills the process; staged-only changes are dropped.
+/** Recovers interrupted work after the renderer is ready to display status. */
+function handleRendererReady() {
+  runTask(recoverInterruptedRuns)
+}
+
+// Quitting stops active automation; private work is reconciled on the next launch.
 app.on("window-all-closed", () => app.quit())

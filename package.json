@@ -6,6 +6,7 @@
   "type": "module",
   "main": "electron/main.js",
   "scripts": {
+    "test": "node --test electron/storage.test.js",
     "typecheck": "tsc --noEmit",
     "ui": "tsc && electron .",
     "dist:mac": "tsc && electron-builder --mac",

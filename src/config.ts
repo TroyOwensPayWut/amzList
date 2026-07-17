@@ -16,7 +16,6 @@ export const buildConfig = (options: LaunchOptions) => {
   const logsDir = path.join(outputRootDir, "logs")
   const processedProductsDir = path.join(outputRootDir, "processedProducts")
   const inputsDir = options.inputsDir ?? path.resolve(process.cwd(), "inputs")
-  const archivedInputsDir = path.join(inputsDir, "archive")
   const screenshotDir = path.join(logsDir, "screenshots")
   const productsUrl = `https://${SHOPIFY_STORE_DOMAIN}/admin/products`
 
@@ -32,7 +31,6 @@ export const buildConfig = (options: LaunchOptions) => {
     logsDir,
     processedProductsDir,
     inputsDir,
-    archivedInputsDir,
     screenshotDir,
     productsUrl,
   } satisfies AppConfig
