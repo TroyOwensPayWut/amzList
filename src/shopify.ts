@@ -133,6 +133,8 @@ const buildTagOptions = (): TagOption[] => [
     { label: `AMZF: ${formatTodayMonthDayYear()}`, tag: `AMZF: ${formatTodayMonthDayYear()}` },
     { label: "AMZ wrong pack size", tag: "AMZ wrong pack size" },
     { label: "amz not worth listing", tag: "AMZ not worth listing" },
+    { label: "AMZ Violation", tag: "AMZ Violation" },
+    { label: "AMZ listed", tag: "AMZ listed" },
 ]
 
 const applyOperatorTagDecision = async (page: Page, row: InputRow, result: ProcessResult, promptTag: PromptTag) => {
