@@ -229,11 +229,16 @@ ipcMain.handle("add-csv", async () => {
 })
 ipcMain.handle("open-output", () => shell.openPath(outputRootDir))
 
+const appIcon = path.join(__dirname, "icon.png")
+
 app.whenReady().then(() => {
+  // Dock icon in dev (packaged builds get their icon from the app bundle).
+  if (process.platform === "darwin" && app.dock) app.dock.setIcon(appIcon)
   win = new BrowserWindow({
     width: 1440,
     height: 960,
     title: "amzList",
+    icon: appIcon, // used on Windows/Linux; ignored on macOS
     webPreferences: { preload: path.join(__dirname, "preload.cjs") },
   })
   win.on("resize", () => {
