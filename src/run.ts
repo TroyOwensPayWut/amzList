@@ -3,18 +3,17 @@ import path from "node:path"
 import { detectDelimiter, formatDelimitedLine, getRowsToProcess, parseDelimitedLine, readInputRows } from "./csv.js"
 import type { OpenSession } from "./session.js"
 import { processRowFilesInShopify } from "./shopify.js"
-import type { AppConfig, InputRow, ProcessResult, PromptTag } from "./types.js"
+import type { AppConfig, InputRow, ProcessResult, PromptTag, TaggingRunSummary } from "./types.js"
 
 /** Reads input CSVs, tags products in Shopify, and writes reports (the Electron app injects prompt + session). */
 export const runTagging = async (config: AppConfig, promptTag: PromptTag, openSession: OpenSession) => {
   await fs.mkdir(config.inputsDir, { recursive: true })
-  await fs.mkdir(config.archivedInputsDir, { recursive: true })
 
   const inputFilePaths = await listInputFilePaths(config.inputsDir)
 
   if (inputFilePaths.length === 0) {
     console.log(`No input CSV files were found in ${config.inputsDir}`)
-    return
+    return null
   }
 
   console.log(`Found ${inputFilePaths.length} input CSV file(s) in ${config.inputsDir}.`)
@@ -73,8 +72,6 @@ export const runTagging = async (config: AppConfig, promptTag: PromptTag, openSe
 
       try {
         const remainingRows = getRemainingRowsForExport(fileRun.rows, results)
-        await archiveInputFile(config.archivedInputsDir, fileRun.inputFilePath)
-
         successfulFiles.push({
           sourceFileName: fileRun.sourceFileName,
           rows: fileRun.rows,
@@ -100,18 +97,29 @@ export const runTagging = async (config: AppConfig, promptTag: PromptTag, openSe
   const remainingRows = successfulFiles.flatMap((fileRun) => fileRun.remainingRows)
   const [reportPath, processedFilePath] = await Promise.all([
     writeResultsReport(config.logsDir, allResults),
-    writeProcessedProductsFile(config.processedProductsDir, remainingRows),
+    successfulFiles.length > 0
+      ? writeProcessedProductsFile(config.processedProductsDir, remainingRows)
+      : Promise.resolve(null),
+    writeFailureReport(config.logsDir, failedFiles),
   ])
 
   const totalEvaluatedRows = successfulFiles.reduce((count, fileRun) => count + fileRun.results.length, 0)
   console.log(`Finished processing ${successfulFiles.length} file(s); ${failedFiles.length} file(s) failed.`)
   console.log(`Evaluated ${totalEvaluatedRows} barcode row(s) across successful files.`)
   console.log(`Run log written to ${reportPath}`)
-  console.log(`Processed file written to ${processedFilePath}`)
+  if (processedFilePath) console.log(`Processed file staged at ${processedFilePath}`)
 
   if (failedFiles.length > 0) {
     process.exitCode = 1
   }
+
+  return {
+    successfulFileCount: successfulFiles.length,
+    failedFiles: failedFiles.map(({ sourceFileName, message }) => ({ sourceFileName, message })),
+    evaluatedRowCount: totalEvaluatedRows,
+    reportPath,
+    processedFilePath,
+  } satisfies TaggingRunSummary
 }
 
 /** Writes a TSV report that can be reviewed after the run completes. */
@@ -152,14 +160,38 @@ const writeProcessedProductsFile = async (outputDir: string, rows: ExportRow[]) 
   return filePath
 }
 
+/** Writes failed source filenames and errors for retained diagnostics. */
+const writeFailureReport = async (outputDir: string, failedFiles: FailedFileRun[]) => {
+  if (failedFiles.length === 0) return null
+
+  await fs.mkdir(outputDir, { recursive: true })
+  const header = ["source_file", "error"].join("\t")
+  const body = failedFiles
+    .map(({ sourceFileName, message }) => [sanitizeCell(sourceFileName), sanitizeCell(message)].join("\t"))
+    .join("\n")
+  const filePath = path.join(outputDir, "failures.tsv")
+  await fs.writeFile(filePath, `${header}\n${body}\n`, "utf8")
+  return filePath
+}
+
 /** Returns the list of batch input CSV files in deterministic order. */
 const listInputFilePaths = async (inputsDir: string) => {
   const entries = await fs.readdir(inputsDir, { withFileTypes: true })
 
-  return entries
-    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".csv"))
-    .map((entry) => path.join(inputsDir, entry.name))
-    .sort((left, right) => left.localeCompare(right))
+  const nestedPaths = await Promise.all(
+    entries.map(async (entry) => {
+      const entryPath = path.join(inputsDir, entry.name)
+      if (entry.isFile()) return entry.name.toLowerCase().endsWith(".csv") ? [entryPath] : []
+      if (!entry.isDirectory()) return []
+
+      const children = await fs.readdir(entryPath, { withFileTypes: true })
+      return children
+        .filter((child) => child.isFile() && child.name.toLowerCase().endsWith(".csv"))
+        .map((child) => path.join(entryPath, child.name))
+    }),
+  )
+
+  return nestedPaths.flat().sort((left, right) => left.localeCompare(right))
 }
 
 /** Builds the combined processed-export rows for a single source file. */
@@ -187,28 +219,6 @@ const getRemainingRowsForExport = (rows: InputRow[], results: ProcessResult[]) =
         fields,
       } satisfies ExportRow
     })
-}
-
-/** Moves a processed input file into the archive directory without overwriting prior runs. */
-const archiveInputFile = async (archiveDir: string, inputFilePath: string) => {
-  const archivePath = await getArchivedInputPath(archiveDir, inputFilePath)
-  await fs.rename(inputFilePath, archivePath)
-  return archivePath
-}
-
-/** Builds a non-conflicting archived path for a processed input file. */
-const getArchivedInputPath = async (archiveDir: string, inputFilePath: string) => {
-  const parsedPath = path.parse(inputFilePath)
-  let archivePath = path.join(archiveDir, `${parsedPath.name}${parsedPath.ext}`)
-
-  try {
-    await fs.access(archivePath)
-    archivePath = path.join(archiveDir, `${parsedPath.name}-${Date.now()}${parsedPath.ext}`)
-  } catch {
-    return archivePath
-  }
-
-  return archivePath
 }
 
 /** Normalizes tab-delimited output cells so the report stays well-formed. */

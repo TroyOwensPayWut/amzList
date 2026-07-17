@@ -87,7 +87,7 @@
       <button id="authBtn">Log in (Shopify + Amazon)</button>
       <button id="runBtn" class="primary">Start run</button>
       <button id="addBtn">Add CSV files…</button>
-      <button id="outputBtn">Open output folder</button>
+      <button id="diagnosticsBtn" disabled>Reveal diagnostics</button>
       <span id="status">Idle</span>
     </div>
     <div class="row" id="promptRow">
@@ -198,14 +198,22 @@
     amzList.onBusy((busy) => {
       $("runBtn").disabled = busy
       $("authBtn").disabled = busy
+      $("addBtn").disabled = busy
       $("status").textContent = busy ? "Running…" : "Idle"
       if (!busy) setPromptActive(false)
     })
 
+    /** @param {boolean} available Enables diagnostics access only when retained evidence exists. */
+    const setDiagnosticsAvailable = (available) => {
+      $("diagnosticsBtn").disabled = !available
+    }
+    amzList.onDiagnosticsAvailable(setDiagnosticsAvailable)
+    amzList.hasDiagnostics().then(setDiagnosticsAvailable)
+
     $("runBtn").onclick = () => amzList.startRun()
     $("authBtn").onclick = () => amzList.startAuth()
     $("addBtn").onclick = async () => { await amzList.addCsvDialog() }
-    $("outputBtn").onclick = () => amzList.openOutput()
+    $("diagnosticsBtn").onclick = () => amzList.revealDiagnostics()
 
     // Drag and drop CSVs anywhere onto the window.
     document.addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drag") })

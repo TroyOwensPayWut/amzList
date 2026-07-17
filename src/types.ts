@@ -9,7 +9,7 @@ export type InputRow = {
 
 export type LaunchOptions = {
   slowMoMs: number
-  // Optional path overrides so the Electron app can redirect data out of process.cwd().
+  // Optional path overrides let the Electron app isolate each run in private storage.
   inputsDir?: string
   outputRootDir?: string
 }
@@ -32,7 +32,6 @@ export type AppConfig = {
   logsDir: string
   processedProductsDir: string
   inputsDir: string
-  archivedInputsDir: string
   screenshotDir: string
   productsUrl: string
   amazonSellerCentralUrl: string
@@ -57,6 +56,19 @@ export type ProcessResult = {
   detail: string
   removeFromProcessedFile: boolean
   productPageOpened: boolean
+}
+
+export type FailedSourceFile = {
+  sourceFileName: string
+  message: string
+}
+
+export type TaggingRunSummary = {
+  successfulFileCount: number
+  failedFiles: FailedSourceFile[]
+  evaluatedRowCount: number
+  reportPath: string
+  processedFilePath: string | null
 }
 
 export type SearchMatch = {

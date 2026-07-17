@@ -6,7 +6,10 @@ contextBridge.exposeInMainWorld("amzList", {
   respond: (tag) => ipcRenderer.send("prompt-response", tag),
   addCsvDialog: () => ipcRenderer.invoke("add-csv"),
   addFiles: (paths) => ipcRenderer.invoke("add-files", paths),
-  openOutput: () => ipcRenderer.invoke("open-output"),
+  /** Reports whether failure diagnostics can be revealed. */
+  hasDiagnostics: () => ipcRenderer.invoke("has-diagnostics"),
+  /** Reveals retained failure diagnostics in the platform file browser. */
+  revealDiagnostics: () => ipcRenderer.invoke("reveal-diagnostics"),
   // File.path was removed from renderer File objects; this is the supported way to resolve a drop.
   pathForFile: (file) => webUtils.getPathForFile(file),
   activateTab: (id) => ipcRenderer.send("activate-tab", id),
@@ -17,4 +20,6 @@ contextBridge.exposeInMainWorld("amzList", {
   onTabActive: (cb) => ipcRenderer.on("tab-active", (_e, id) => cb(id)),
   onTabRemoved: (cb) => ipcRenderer.on("tab-removed", (_e, id) => cb(id)),
   onTabsCleared: (cb) => ipcRenderer.on("tabs-cleared", () => cb()),
+  /** @param {(available: boolean) => void} cb Registers a listener for diagnostics availability changes. */
+  onDiagnosticsAvailable: (cb) => ipcRenderer.on("diagnostics-available", (_e, available) => cb(available)),
 })

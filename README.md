@@ -13,7 +13,11 @@ In the app (all pages open as tabs inside the window — no separate browser):
 1. Click **Log in (Shopify + Amazon)** the first time (complete login + 2FA in the Shopify and Amazon tabs; the sessions are remembered).
 2. Drop CSV files onto the window (or **Add CSV files…**), then **Start run**. For each product that needs a decision, the prompt row shows the barcode with one button per tag and a field for a custom tag.
 
-Inputs are stored in `~/Documents/amzList/inputs`; results land in `~/Downloads/amzList`.
+The app keeps imported CSV copies and run files in its private application data; it leaves files created by older versions under Documents and Downloads untouched. Imported files with matching names remain separate.
+
+After a fully or partially successful run, choose where to save `ProcessedProducts.csv`. Canceling the Save dialog requires confirmation before the export is discarded. Saving or confirming discard removes the private source copies and staged export. If the app exits before that decision, it offers the staged export again at the next launch.
+
+If a run fails, the app removes its private source copies and retains only the latest failure evidence. Use **Reveal diagnostics** to open it.
 
 ## Running from source
 
@@ -29,6 +33,7 @@ Log in to Shopify and Amazon inside the app the first time; the sessions are rem
 - `pnpm ui` - build and open the app
 - `pnpm dist:mac` - build the `.dmg` (output in `release/`)
 - `pnpm dist:win` - build the Windows installer
+- `pnpm test` - test private storage lifecycle behavior
 - `pnpm typecheck` - type-check the sources
 
 ## How it works
